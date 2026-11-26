@@ -1,0 +1,572 @@
+#Requires AutoHotkey v2.0
+#SingleInstance Force
+#Include %A_LineFile%\..\lib\Hotkeys.ahk
+#Include %A_LineFile%\..\lib\MonitorMover.ahk
+#Include %A_LineFile%\..\lib\DesktopCycler.ahk
+#Include %A_LineFile%\..\lib\GuiTheme.ahk
+#Include %A_LineFile%\..\lib\StartupManager.ahk
+#Include %A_LineFile%\..\lib\ControlTooltips.ahk
+
+AppVersion := "1.0.0"
+
+; The guard also allows the test runner to include these classes without starting
+; a background instance. Compiled scripts use an embedded A_LineFile resource.
+if A_IsCompiled || A_LineFile = A_ScriptFullPath {
+    global RuntimeApp := HotkApp()
+    RuntimeApp.Start()
+}
+
+class HotkApp {
+    __New(configPath := A_ScriptDir "\config.ini") {
+        this.Store := ConfigStore(configPath)
+        this.Startup := StartupManager()
+        this.Desktops := DesktopCycler()
+        this.Bindings := HotkeyBindings(Map(
+            "NextDesktop", ObjBindMethod(this, "SwitchDesktop", "Right"),
+            "PreviousDesktop", ObjBindMethod(this, "SwitchDesktop", "Left"),
+            "NextMonitor", ObjBindMethod(this, "MoveMonitor")))
+        this.Pending := HotkeySpec.Defaults()
+        this.PendingEnabled := HotkeySpec.EnabledDefaults()
+        this.MonitorDirection := 1
+        this.PendingMonitorDirection := 1
+        this.Saved := this.Pending.Clone()
+        this.SavedEnabled := this.PendingEnabled.Clone()
+        this.SavedMonitorDirection := this.MonitorDirection
+        this.ShowOnStart := false
+        this.Capturing := false
+        this.Hook := 0
+        this.Visible := false
+        this.CaptureMouseKeys := ["~*LButton", "~*RButton", "~*MButton", "~*XButton1", "~*XButton2"]
+        this.MouseMessages := [0x0201, 0x0204, 0x0207, 0x020B, 0x00A1, 0x00A4, 0x00A7, 0x00AB]
+        this.CaptureClickCallback := ObjBindMethod(this, "OnCaptureMouseClick")
+        this.BuildGui()
+    }
+
+    Start() {
+        Persistent(true)
+        InstallKeybdHook()
+        A_IconTip := "Elodie's Magix happen with Alt + " Chr(0xB2)
+        A_TrayMenu.Delete()
+        A_TrayMenu.Add("Configure hotkeys", ObjBindMethod(this, "Show"))
+        A_TrayMenu.Default := "Configure hotkeys"
+        A_TrayMenu.ClickCount := 2
+        A_TrayMenu.Add()
+        A_TrayMenu.Add("Exit", (*) => ExitApp())
+        ; SC029 is the physical key below Esc / to the left of 1 on French AZERTY.
+        ; S keeps the toggle available while action hotkeys are suspended for capture.
+        Hotkey("$!sc029", ObjBindMethod(this, "Toggle"), "On S T1")
+        Hotkey("$!Escape", (*) => ExitApp(), "On S")
+        OnMessage(0x0006, ObjBindMethod(this, "OnActivate"))
+        for message in this.MouseMessages
+            OnMessage(message, this.FieldClickCallback)
+        OnExit(ObjBindMethod(this, "OnExit"))
+        this.LoadConfiguration()
+    }
+
+    LoadConfiguration() {
+        try {
+            this.ShowOnStart := this.Store.LoadShowOnStart()
+            this.Pending := this.Store.Load()
+            this.PendingEnabled := this.Store.LoadEnabled()
+            this.PendingMonitorDirection := this.Store.LoadMonitorDirection()
+            values := HotkeySpec.Validate(this.Pending, this.PendingEnabled)
+            active := HotkeySpec.ActiveValues(values, this.PendingEnabled)
+            HotkeySpec.CheckAvailability(active)
+            this.Bindings.Replace(active)
+            this.MonitorDirection := this.PendingMonitorDirection
+            this.Pending := values.Clone()
+            if !FileExist(this.Store.Path)
+                this.Store.Save(values, this.MonitorDirection, this.PendingEnabled)
+            this.Saved := values.Clone()
+            this.SavedEnabled := this.PendingEnabled.Clone()
+            this.SavedMonitorDirection := this.MonitorDirection
+            this.SetStatus("")
+        } catch as err {
+            this.SetStatus("Settings error", true, err.Message)
+            this.Show()
+        }
+        this.RefreshFields()
+        this.RefreshMonitorDirection()
+        this.RefreshShowOnStartButton()
+        if this.ShowOnStart && !this.Visible
+            this.Show()
+    }
+
+    BuildGui() {
+        global AppVersion
+        this.Window := Gui("-MaximizeBox -MinimizeBox", "Elodie's Magix")
+        this.Window.BackColor := "FFF8FB"
+        this.Window.SetFont("s18 cC25478", "Segoe Script")
+        heading := this.Window.AddText("x24 y20 h44", "For Elodie, my love")
+        heading.GetPos(&headingX, , &headingWidth)
+        this.Window.AddText("x" (headingX + headingWidth + 6)
+            " y20 w42 h44 Center +0x200 cD86B8A", Chr(0x2665)).SetFont("s30", "Segoe UI Symbol")
+        this.Window.SetFont("s10 c344054", "Segoe UI")
+        this.Window.AddText("x24 y64 w352 h28 +0x200 c8863B8",
+            "Keep up the good work baby !").SetFont("s11", "Segoe Script")
+        this.TaskViewButton := this.Window.AddText("x24 y110 w24 h24 Center +0x200 c667085", Chr(0xE80F))
+        this.TaskViewButton.SetFont("s14 cC25478", "Segoe MDL2 Assets")
+        this.TaskViewButton.OnEvent("Click", ObjBindMethod(this, "ShowTaskView"))
+        this.StartupButton := this.Window.AddText("x54 y110 w24 h24 Center +0x200", Chr(0xE7E8))
+        this.StartupButton.OnEvent("Click", ObjBindMethod(this, "ToggleStartup"))
+        this.ShowOnStartButton := this.Window.AddText("x84 y110 w24 h24 Center +0x200", Chr(0xE890))
+        this.ShowOnStartButton.OnEvent("Click", ObjBindMethod(this, "ToggleShowOnStart"))
+        ; SS_NOTIFY allows hover tracking; this label deliberately has no click action.
+        this.ShortcutInfo := this.Window.AddText("x114 y110 w24 h24 Center +0x300 c8863B8", "!")
+        this.ShortcutInfo.SetFont("s14 bold", "Segoe UI")
+        this.Status := this.Window.AddButton("x148 y108 w228 h26 -Tabstop", "")
+        this.Status.SetFont("s9", "Segoe UI")
+        this.Status.OnNotify(-12, ObjBindMethod(this, "DrawStatus"))
+        this.Status.OnEvent("Click", ObjBindMethod(this, "ShowStatusDetails"))
+        this.StatusIsError := false
+        this.StatusDetails := ""
+        this.Fields := Map()
+        this.FieldActions := Map()
+        this.EnableButtons := Map()
+        this.ClearButtons := Map()
+        for index, action in HotkeySpec.Actions {
+            y := 148 + (index - 1) * 38
+            field := this.Window.AddEdit("x144 y" y " w196 r1 Center ReadOnly BackgroundFFFFFF +0x4000000")
+            field.GetPos(, , , &fieldHeight)
+            labelWidth := action = "NextMonitor" ? 94 : 112
+            this.Window.AddText("x24 y" y " w" labelWidth " h" fieldHeight " +0x200", HotkeySpec.Labels[action])
+            this.Fields[action] := field
+            this.FieldActions[field.Hwnd] := action
+            ; Separate sibling controls stay clickable even when the input is locked.
+            enableIcon := this.Window.AddText("x348 y" y " w28 h" fieldHeight
+                " Center +0x200 BackgroundTrans", "")
+            enableIcon.SetFont("s13", "Segoe MDL2 Assets")
+            enableIcon.OnEvent("Click", ObjBindMethod(this, "ToggleActionEnabled", action))
+            this.EnableButtons[action] := enableIcon
+            ; A shorter text box lifts the glyph slightly without covering the border.
+            clear := this.Window.AddText("x314 y" (y + 1) " w24 h" (fieldHeight - 6)
+                " Center +0x200 BackgroundFFFFFF cC73B55", Chr(0xD7))
+            clear.SetFont("s22", "Segoe UI")
+            clear.OnEvent("Click", ObjBindMethod(this, "Clear", action))
+            this.ClearButtons[action] := clear
+            if action = "NextMonitor" {
+                this.MonitorDirectionButton := this.Window.AddText("x120 y" y
+                    " w20 h" fieldHeight " Center +0x200 c8863B8", "")
+                this.MonitorDirectionButton.SetFont("s14", "Segoe UI Symbol")
+                this.MonitorDirectionButton.OnEvent("Click", ObjBindMethod(this, "ToggleMonitorDirection"))
+            }
+        }
+        this.Window.AddText("x24 y270 w106 h26 Center +0x200", "Version " AppVersion).SetFont("s9 italic c8054A8", "Segoe UI")
+        this.DefaultsButton := this.Window.AddButton("x24 y300 w106 h28 +0x4000",
+            Chr(0x21BA) " Reset")
+        this.DefaultsButton.SetFont("s10", "Segoe UI Symbol")
+        this.DefaultsButton.OnNotify(-12, ObjBindMethod(this, "DrawDefaultsButton"))
+        this.DefaultsButton.OnEvent("Click", ObjBindMethod(this, "UseDefaults"))
+        this.Window.AddText("x248 y270 w128 h26 Center cB85C7A", "Toan").SetFont("s14", "Segoe Script")
+        this.SaveButton := this.Window.AddButton("x248 y300 w128 h28 Default", "Save")
+        this.SaveButton.OnNotify(-12, ObjBindMethod(this, "DrawSaveButton")) ; NM_CUSTOMDRAW
+        this.SaveButton.OnEvent("Click", ObjBindMethod(this, "Apply"))
+        this.Window.OnEvent("Close", ObjBindMethod(this, "Hide"))
+        this.Window.OnEvent("Escape", ObjBindMethod(this, "Hide"))
+        this.FieldClickCallback := ObjBindMethod(this, "OnFieldClick")
+        this.RefreshFields()
+        this.RefreshMonitorDirection()
+        this.RefreshStartupButton()
+        this.RefreshShowOnStartButton()
+        this.Tooltips := ControlTooltips(this.Window, 1000)
+        this.Tooltips.Add(this.TaskViewButton, "Open Task View (Win + Tab)")
+        this.Tooltips.Add(this.StartupButton, "Start Magix with Windows")
+        this.Tooltips.Add(this.ShowOnStartButton, "Show settings when Magix starts")
+        this.Tooltips.Add(this.ShortcutInfo, "Alt + " Chr(0xB2) ": show/hide UI`nAlt + Esc: quit")
+    }
+
+    Show(*) {
+        this.RefreshStartupButton()
+        this.Window.Show("w400 h352")
+        this.Visible := true
+        if !this.Capturing
+            this.SaveButton.Focus()
+    }
+
+    Hide(*) {
+        this.Tooltips.Hide()
+        if this.Capturing {
+            this.StopCapture()
+            this.SetStatus("Capture cancelled")
+        }
+        this.Window.Hide()
+        this.Visible := false
+    }
+
+    Toggle(*) {
+        if this.Visible
+            this.Hide()
+        else
+            this.Show()
+        KeyWait("sc029") ; Prevent key auto-repeat from toggling repeatedly.
+    }
+
+    ShowTaskView(*) {
+        if this.Capturing
+            this.StopCapture()
+        SendInput("#{Tab}")
+    }
+
+    RefreshStartupButton() {
+        try enabled := this.Startup.IsEnabled()
+        catch
+            enabled := false
+        this.StartupButton.SetFont("s13 c" (enabled ? "358A5B" : "98A2B3"), "Segoe MDL2 Assets")
+    }
+
+    ToggleStartup(*) {
+        if this.Capturing
+            this.StopCapture()
+        try {
+            enabled := !this.Startup.IsEnabled()
+            this.Startup.SetEnabled(enabled)
+            this.RefreshStartupButton()
+            this.SetStatus(enabled ? "Starts with Windows" : "Windows startup off")
+        } catch as err {
+            this.RefreshStartupButton()
+            this.SetStatus("Startup update failed", true, err.Message)
+        }
+    }
+
+    RefreshShowOnStartButton() {
+        this.ShowOnStartButton.SetFont("s13 c" (this.ShowOnStart ? "358A5B" : "98A2B3"), "Segoe MDL2 Assets")
+    }
+
+    ToggleShowOnStart(*) {
+        if this.Capturing
+            this.StopCapture()
+        try {
+            enabled := !this.ShowOnStart
+            this.Store.SetShowOnStart(enabled)
+            this.ShowOnStart := enabled
+            this.RefreshShowOnStartButton()
+            this.SetStatus(enabled ? "Show UI on launch" : "Start in background")
+        } catch as err {
+            this.SetStatus("UI startup update failed", true, err.Message)
+        }
+    }
+
+    RefreshFields() {
+        for action in HotkeySpec.Actions {
+            enabled := this.PendingEnabled[action]
+            background := enabled ? "FFFFFF" : "ECEEF1"
+            this.Fields[action].Value := HotkeySpec.Display(this.Pending[action])
+            this.Fields[action].Enabled := enabled
+            this.Fields[action].Opt("Background" background)
+            this.Fields[action].SetFont("c" (enabled ? "344054" : "98A2B3"))
+            marginPixels := Round(28 * A_ScreenDPI / 96)
+            SendMessage(0x00D3, 3, marginPixels | (marginPixels << 16), this.Fields[action].Hwnd)
+            enableIcon := this.EnableButtons[action]
+            enableIcon.Text := Chr(0xE73E) ; Check mark in the built-in Windows icon font.
+            enableIcon.SetFont("s13 bold c" (enabled ? "358A5B" : "98A2B3"), "Segoe MDL2 Assets")
+            enableIcon.Opt("Background" this.Window.BackColor)
+            this.ClearButtons[action].Opt("Background" background)
+            this.RaiseOverlay(this.ClearButtons[action])
+        }
+    }
+
+    RaiseOverlay(control) {
+        ; WS_CLIPSIBLINGS on the edit plus HWND_TOP here keeps icons above repaints.
+        DllCall("SetWindowPos", "Ptr", control.Hwnd, "Ptr", 0, "Int", 0, "Int", 0,
+            "Int", 0, "Int", 0, "UInt", 0x13) ; NOSIZE | NOMOVE | NOACTIVATE
+    }
+
+    ToggleActionEnabled(action, *) {
+        if this.Capturing
+            this.StopCapture()
+        enabled := this.PendingEnabled.Clone()
+        enabled[action] := !enabled[action]
+        if enabled[action] {
+            try HotkeySpec.Validate(this.Pending, enabled)
+            catch as err {
+                this.SetStatus("Shortcut conflict", true, err.Message)
+                return
+            }
+        }
+        this.PendingEnabled := enabled
+        this.RefreshFields()
+        this.SetStatus(enabled[action] ? "Enabled" : "Disabled")
+    }
+
+    RefreshMonitorDirection() {
+        this.MonitorDirectionButton.Text := Chr(this.PendingMonitorDirection = 1 ? 0x2193 : 0x2191)
+    }
+
+    ToggleMonitorDirection(*) {
+        if this.Capturing
+            this.StopCapture()
+        this.PendingMonitorDirection := -this.PendingMonitorDirection
+        this.RefreshMonitorDirection()
+        this.SetStatus((this.PendingMonitorDirection = 1 ? "Next" : "Prev") " monitor")
+    }
+
+    SetStatus(message, isError := false, details := "") {
+        this.StatusIsError := isError
+        this.StatusDetails := details
+        this.Status.Text := message . (isError && details != "" ? " " Chr(0x24D8) : "")
+        this.Status.Visible := this.Status.Text != ""
+        DllCall("RedrawWindow", "Ptr", this.Status.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x101)
+        this.RefreshSaveButton()
+    }
+
+    HasUnsavedChanges() {
+        if this.PendingMonitorDirection != this.SavedMonitorDirection
+            return true
+        for action in HotkeySpec.Actions {
+            if this.Pending[action] != this.Saved[action]
+                || this.PendingEnabled[action] != this.SavedEnabled[action]
+                return true
+        }
+        return false
+    }
+
+    DrawSaveButton(button, notification) {
+        return GuiTheme.DrawSaveButton(button, notification, this.HasUnsavedChanges())
+    }
+
+    DrawDefaultsButton(button, notification) {
+        return GuiTheme.DrawDefaultsButton(button, notification)
+    }
+
+    DrawStatus(button, notification) {
+        return GuiTheme.DrawStatus(button, notification, this.StatusIsError)
+    }
+
+    RefreshSaveButton() {
+        DllCall("RedrawWindow", "Ptr", this.SaveButton.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x101)
+    }
+
+    ShowStatusDetails(*) {
+        if this.StatusIsError && this.StatusDetails != ""
+            MsgBox(this.StatusDetails, this.Window.Title, 16)
+    }
+
+    Clear(action, *) {
+        if this.Capturing
+            this.StopCapture()
+        this.Pending[action] := ""
+        this.RefreshFields()
+        this.SetStatus("Cleared")
+    }
+
+    UseDefaults(*) {
+        this.Pending := HotkeySpec.Validate(HotkeySpec.Defaults())
+        this.PendingEnabled := HotkeySpec.EnabledDefaults()
+        this.PendingMonitorDirection := 1
+        this.RefreshFields()
+        this.RefreshMonitorDirection()
+        this.SetStatus("Defaults selected")
+    }
+
+    Apply(*) {
+        previousCritical := A_IsCritical
+        Critical(true)
+        try {
+            values := HotkeySpec.Validate(this.Pending, this.PendingEnabled)
+            active := HotkeySpec.ActiveValues(values, this.PendingEnabled)
+            HotkeySpec.CheckAvailability(active)
+            previous := this.Bindings.Current.Clone()
+            this.Bindings.Replace(active)
+            try this.Store.Save(values, this.PendingMonitorDirection, this.PendingEnabled)
+            catch as err {
+                this.Bindings.Replace(previous)
+                throw err
+            }
+            this.Pending := values.Clone()
+            this.Saved := values.Clone()
+            this.SavedEnabled := this.PendingEnabled.Clone()
+            this.MonitorDirection := this.PendingMonitorDirection
+            this.SavedMonitorDirection := this.MonitorDirection
+            this.RefreshFields()
+            this.SetStatus("Saved")
+            return true
+        } catch as err {
+            this.SetStatus("Save failed", true, err.Message)
+            return false
+        } finally {
+            Critical(previousCritical)
+        }
+    }
+
+    BeginCapture(action, *) {
+        if !this.PendingEnabled[action]
+            return
+        if this.Capturing {
+            if this.CaptureAction = action
+                return
+            this.StopCapture()
+        }
+        this.Capturing := true
+        this.CaptureAction := action
+        this.CaptureResult := ""
+        this.CaptureCancelled := false
+        this.Pressed := Map()
+        for name in ["LControl", "RControl", "LAlt", "RAlt", "LShift", "RShift", "LWin", "RWin"] {
+            if GetKeyState(name, "P")
+                this.Pressed[Format("sc{:03X}", GetKeySC(name))] := true
+        }
+        this.Fields[action].Value := "Press a shortcut..."
+        this.Fields[action].SetFont("cC25478")
+        if this.Visible
+            this.Fields[action].Focus()
+        this.SaveButton.Enabled := false
+        this.DefaultsButton.Enabled := false
+        this.SetStatus("Press keys; Esc cancels")
+        ; Suspend only this script's action bindings. Suppress the captured key,
+        ; keeping modifiers visible so their logical down/up state stays balanced.
+        Suspend(true)
+        try {
+            this.Hook := InputHook("L0 T10 I1")
+            this.Hook.KeyOpt("{All}", "NS")
+            this.Hook.KeyOpt("{LControl}{RControl}{LAlt}{RAlt}{LShift}{RShift}{LWin}{RWin}", "V")
+            this.Hook.OnKeyDown := ObjBindMethod(this, "CaptureDown")
+            this.Hook.OnKeyUp := ObjBindMethod(this, "CaptureUp")
+            this.Hook.OnEnd := ObjBindMethod(this, "CaptureEnd")
+            this.Hook.Start()
+            for key in this.CaptureMouseKeys
+                Hotkey(key, this.CaptureClickCallback, "On S I1 T1")
+            if GetKeyState("Alt", "P") || GetKeyState("LWin", "P") || GetKeyState("RWin", "P")
+                this.MaskMenu()
+        } catch as err {
+            this.StopCapture()
+            this.SetStatus("Capture failed", true, err.Message)
+        }
+    }
+
+    CaptureDown(hook, vk, sc) {
+        if !this.Capturing || hook != this.Hook
+            return
+        token := sc ? Format("sc{:03X}", sc) : Format("vk{:02X}", vk)
+        this.Pressed[token] := true
+        if HotkeySpec.IsModifier(vk) {
+            if vk = 0x12 || vk = 0xA4 || vk = 0xA5 || vk = 0x5B || vk = 0x5C
+                this.MaskMenu()
+            return
+        }
+        if this.CaptureResult != "" || this.CaptureCancelled
+            return
+        modifiers := HotkeySpec.ModifiersDown()
+        if vk = 0x1B && modifiers = ""
+            this.CaptureCancelled := true
+        else
+            this.CaptureResult := modifiers . token
+        this.SetStatus("Release all keys")
+    }
+
+    CaptureUp(hook, vk, sc) {
+        if !this.Capturing || hook != this.Hook
+            return
+        token := sc ? Format("sc{:03X}", sc) : Format("vk{:02X}", vk)
+        if this.Pressed.Has(token)
+            this.Pressed.Delete(token)
+        if this.Pressed.Count || (this.CaptureResult = "" && !this.CaptureCancelled)
+            return
+        action := this.CaptureAction
+        value := this.CaptureResult
+        cancelled := this.CaptureCancelled
+        this.StopCapture()
+        if cancelled {
+            this.SetStatus("Capture cancelled")
+            return
+        }
+        try {
+            key := HotkeySpec.ValidateOne(value)
+            for other in HotkeySpec.Actions {
+                if other = action
+                    continue
+                if !this.PendingEnabled[other]
+                    continue
+                try existing := HotkeySpec.Normalize(this.Pending[other])
+                catch
+                    continue
+                if key = existing
+                    throw ValueError("That shortcut is already assigned to " HotkeySpec.Labels[other] ".")
+            }
+            this.Pending[action] := key
+            this.RefreshFields()
+            this.SetStatus("Captured")
+        } catch as err {
+            this.SetStatus("Shortcut rejected", true, err.Message)
+        }
+    }
+
+    CaptureEnd(hook) {
+        if this.Capturing && hook = this.Hook {
+            this.StopCapture()
+            this.SetStatus("Capture timed out")
+        }
+    }
+
+    MaskMenu() {
+        ; An unused virtual key prevents Alt/Win releases opening a menu while the
+        ; actual captured key is suppressed. Level 0 is ignored by the capture hook.
+        SendLevel(0)
+        SendEvent("{Blind}{vkE8}")
+    }
+
+    StopCapture() {
+        this.Capturing := false
+        hook := this.Hook
+        this.Hook := 0
+        if IsObject(hook)
+            hook.Stop()
+        for key in this.CaptureMouseKeys {
+            try Hotkey(key, "Off")
+        }
+        Suspend(false)
+        this.RefreshFields()
+        this.SaveButton.Enabled := true
+        this.DefaultsButton.Enabled := true
+    }
+
+    OnFieldClick(wParam, lParam, message, hwnd) {
+        ; Read-only Edit controls have no Click event. Monitor mouse-down so an
+        ; already-focused field can also start capture again after a shortcut.
+        this.CancelCaptureOutside(hwnd)
+        if message = 0x0201 && this.FieldActions.Has(hwnd)
+            this.BeginCapture(this.FieldActions[hwnd])
+    }
+
+    OnCaptureMouseClick(*) {
+        if !this.Capturing
+            return
+        MouseGetPos(, , , &controlHwnd, 2)
+        this.CancelCaptureOutside(controlHwnd)
+    }
+
+    CancelCaptureOutside(hwnd) {
+        if this.Capturing && hwnd != this.Fields[this.CaptureAction].Hwnd {
+            this.StopCapture()
+            this.SetStatus("Capture cancelled")
+        }
+    }
+
+    OnActivate(wParam, lParam, message, hwnd) {
+        if this.Capturing && hwnd = this.Window.Hwnd && (wParam & 0xFFFF) = 0 {
+            this.StopCapture()
+            this.SetStatus("Capture cancelled")
+        }
+    }
+
+    SwitchDesktop(direction, *) {
+        if this.Capturing
+            return
+        try this.Desktops.Cycle(direction)
+        catch as err
+            TrayTip(err.Message, "Magix - Could not switch desktop", 3)
+    }
+
+    MoveMonitor(*) {
+        if this.Capturing
+            return
+        try MonitorMover.MoveToNext(, this.MonitorDirection)
+        catch as err
+            TrayTip(err.Message, "Magix - Could not move window", 3)
+    }
+
+    OnExit(*) {
+        if this.Capturing
+            this.StopCapture()
+        this.Tooltips.Destroy()
+    }
+}

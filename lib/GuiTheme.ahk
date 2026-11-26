@@ -1,0 +1,183 @@
+#Requires AutoHotkey v2.0
+
+class GuiTheme {
+    ; Custom-paint a native push button so its colors also work with Windows
+    ; visual styles. The control retains its normal keyboard/default-button behavior.
+    static DrawSaveButton(button, notification, needsSave := false) {
+        stageOffset := A_PtrSize = 8 ? 24 : 12
+        if NumGet(notification, stageOffset, "UInt") != 1 ; CDDS_PREPAINT
+            return 0
+        dc := NumGet(notification, A_PtrSize = 8 ? 32 : 16, "Ptr")
+        rectOffset := A_PtrSize = 8 ? 40 : 20
+        paintState := NumGet(notification, A_PtrSize = 8 ? 64 : 40, "UInt")
+        bounds := Buffer(16)
+        DllCall("RtlMoveMemory", "Ptr", bounds, "Ptr", notification + rectOffset, "UPtr", 16)
+        left := NumGet(bounds, 0, "Int")
+        top := NumGet(bounds, 4, "Int")
+        right := NumGet(bounds, 8, "Int")
+        bottom := NumGet(bounds, 12, "Int")
+        savedDc := DllCall("gdi32\SaveDC", "Ptr", dc, "Int")
+        try {
+            brush := DllCall("gdi32\GetStockObject", "Int", 18, "Ptr") ; DC_BRUSH
+            pen := DllCall("gdi32\GetStockObject", "Int", 19, "Ptr") ; DC_PEN
+            DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", brush, "Ptr")
+            DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", pen, "Ptr")
+            DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(0xFFF8FB))
+            DllCall("FillRect", "Ptr", dc, "Ptr", bounds, "Ptr", brush)
+            background := !button.Enabled ? 0xEDF2ED
+                : needsSave ? ((paintState & 1) ? 0x124E35
+                    : (paintState & 0x40) ? 0x218354 : 0x176B45)
+                : (paintState & 1) ? 0xCBDDCE : (paintState & 0x40) ? 0xD8EEDC : 0xE4F4E6
+            border := needsSave ? 0x10452D : (paintState & 0x10) ? 0xC25478 : 0xB9D7C0
+            DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(background))
+            DllCall("gdi32\SetDCPenColor", "Ptr", dc, "UInt", this.ColorRef(border))
+            radius := Round(6 * A_ScreenDPI / 96)
+            DllCall("gdi32\RoundRect", "Ptr", dc, "Int", left, "Int", top,
+                "Int", right, "Int", bottom, "Int", radius, "Int", radius)
+            fontHandle := SendMessage(0x0031, 0, 0, button.Hwnd) ; WM_GETFONT
+            if fontHandle
+                DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", fontHandle, "Ptr")
+            DllCall("gdi32\SetBkMode", "Ptr", dc, "Int", 1) ; TRANSPARENT
+            DllCall("gdi32\SetTextColor", "Ptr", dc,
+                "UInt", this.ColorRef(!button.Enabled ? 0xA8989D : needsSave ? 0xFFFFFF : 0xC25478))
+            this.DrawIconLabel(dc, bounds, button.Text, Chr(0x2665), "Segoe UI Symbol", fontHandle)
+        } finally {
+            if savedDc
+                DllCall("gdi32\RestoreDC", "Ptr", dc, "Int", savedDc)
+        }
+        return 4 ; CDRF_SKIPDEFAULT
+    }
+
+    static DrawDefaultsButton(button, notification) {
+        stageOffset := A_PtrSize = 8 ? 24 : 12
+        if NumGet(notification, stageOffset, "UInt") != 1
+            return 0
+        dc := NumGet(notification, A_PtrSize = 8 ? 32 : 16, "Ptr")
+        rectOffset := A_PtrSize = 8 ? 40 : 20
+        paintState := NumGet(notification, A_PtrSize = 8 ? 64 : 40, "UInt")
+        bounds := Buffer(16)
+        DllCall("RtlMoveMemory", "Ptr", bounds, "Ptr", notification + rectOffset, "UPtr", 16)
+        left := NumGet(bounds, 0, "Int")
+        top := NumGet(bounds, 4, "Int")
+        right := NumGet(bounds, 8, "Int")
+        bottom := NumGet(bounds, 12, "Int")
+        savedDc := DllCall("gdi32\SaveDC", "Ptr", dc, "Int")
+        try {
+            brush := DllCall("gdi32\GetStockObject", "Int", 18, "Ptr")
+            pen := DllCall("gdi32\GetStockObject", "Int", 19, "Ptr")
+            DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", brush, "Ptr")
+            DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", pen, "Ptr")
+            DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(0xFFF8FB))
+            DllCall("FillRect", "Ptr", dc, "Ptr", bounds, "Ptr", brush)
+            background := !button.Enabled ? 0xF1EEF5
+                : (paintState & 1) ? 0xD6C9E6
+                : (paintState & 0x40) ? 0xE9DFF2 : 0xF4EFF8
+            border := (paintState & 0x10) ? 0x8054A8 : 0xD9CBEA
+            DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(background))
+            DllCall("gdi32\SetDCPenColor", "Ptr", dc, "UInt", this.ColorRef(border))
+            radius := Round(6 * A_ScreenDPI / 96)
+            DllCall("gdi32\RoundRect", "Ptr", dc, "Int", left, "Int", top,
+                "Int", right, "Int", bottom, "Int", radius, "Int", radius)
+            fontHandle := SendMessage(0x0031, 0, 0, button.Hwnd)
+            if fontHandle
+                DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", fontHandle, "Ptr")
+            DllCall("gdi32\SetBkMode", "Ptr", dc, "Int", 1)
+            DllCall("gdi32\SetTextColor", "Ptr", dc,
+                "UInt", this.ColorRef(button.Enabled ? 0x8054A8 : 0xA8989D))
+            DllCall("DrawTextW", "Ptr", dc, "Str", button.Text,
+                "Int", -1, "Ptr", bounds, "UInt", 0x825)
+        } finally {
+            if savedDc
+                DllCall("gdi32\RestoreDC", "Ptr", dc, "Int", savedDc)
+        }
+        return 4
+    }
+
+    static DrawIconLabel(dc, bounds, text, glyph, iconFontName, textFont) {
+        iconFont := DllCall("gdi32\CreateFontW", "Int", -Round(12 * A_ScreenDPI / 72),
+            "Int", 0, "Int", 0, "Int", 0, "Int", 400, "UInt", 0, "UInt", 0,
+            "UInt", 0, "UInt", 1, "UInt", 0, "UInt", 0, "UInt", 5, "UInt", 0,
+            "Str", iconFontName, "Ptr")
+        if !iconFont
+            throw OSError(A_LastError, "Creating a button icon font")
+        previousFont := 0
+        try {
+            textSize := Buffer(8)
+            DllCall("gdi32\GetTextExtentPoint32W", "Ptr", dc, "Str", text,
+                "Int", StrLen(text), "Ptr", textSize)
+            textWidth := NumGet(textSize, 0, "Int")
+            previousFont := DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", iconFont, "Ptr")
+            iconSize := Buffer(8)
+            DllCall("gdi32\GetTextExtentPoint32W", "Ptr", dc, "Str", glyph, "Int", 1, "Ptr", iconSize)
+            iconWidth := NumGet(iconSize, 0, "Int")
+            if textFont
+                DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", textFont, "Ptr")
+            gap := Round(6 * A_ScreenDPI / 96)
+            left := NumGet(bounds, 0, "Int")
+            right := NumGet(bounds, 8, "Int")
+            iconLeft := left + ((right - left - iconWidth - gap - textWidth) // 2)
+            iconBounds := Buffer(16)
+            DllCall("RtlMoveMemory", "Ptr", iconBounds, "Ptr", bounds, "UPtr", 16)
+            NumPut("Int", iconLeft, iconBounds, 0)
+            textBounds := Buffer(16)
+            DllCall("RtlMoveMemory", "Ptr", textBounds, "Ptr", bounds, "UPtr", 16)
+            NumPut("Int", iconLeft + iconWidth + gap, textBounds, 0)
+            DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", iconFont, "Ptr")
+            DllCall("DrawTextW", "Ptr", dc, "Str", glyph, "Int", -1, "Ptr", iconBounds, "UInt", 0x824)
+            if textFont
+                DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", textFont, "Ptr")
+            DllCall("DrawTextW", "Ptr", dc, "Str", text, "Int", -1, "Ptr", textBounds, "UInt", 0x824)
+        } finally {
+            if previousFont
+                DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", previousFont, "Ptr")
+            DllCall("gdi32\DeleteObject", "Ptr", iconFont)
+        }
+    }
+
+    static DrawStatus(button, notification, isError := false) {
+        stageOffset := A_PtrSize = 8 ? 24 : 12
+        if NumGet(notification, stageOffset, "UInt") != 1
+            return 0
+        dc := NumGet(notification, A_PtrSize = 8 ? 32 : 16, "Ptr")
+        rectOffset := A_PtrSize = 8 ? 40 : 20
+        bounds := Buffer(16)
+        DllCall("RtlMoveMemory", "Ptr", bounds, "Ptr", notification + rectOffset, "UPtr", 16)
+        left := NumGet(bounds, 0, "Int")
+        top := NumGet(bounds, 4, "Int")
+        right := NumGet(bounds, 8, "Int")
+        bottom := NumGet(bounds, 12, "Int")
+        savedDc := DllCall("gdi32\SaveDC", "Ptr", dc, "Int")
+        try {
+            brush := DllCall("gdi32\GetStockObject", "Int", 18, "Ptr")
+            pen := DllCall("gdi32\GetStockObject", "Int", 8, "Ptr")
+            DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", brush, "Ptr")
+            DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", pen, "Ptr")
+            DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(0xFFF8FB))
+            DllCall("FillRect", "Ptr", dc, "Ptr", bounds, "Ptr", brush)
+            background := isError ? 0xFFFBFA : 0xFFFDFF
+            DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(background))
+            radius := Round(8 * A_ScreenDPI / 96)
+            DllCall("gdi32\RoundRect", "Ptr", dc, "Int", left, "Int", top,
+                "Int", right, "Int", bottom, "Int", radius, "Int", radius)
+            fontHandle := SendMessage(0x0031, 0, 0, button.Hwnd)
+            if fontHandle
+                DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", fontHandle, "Ptr")
+            DllCall("gdi32\SetBkMode", "Ptr", dc, "Int", 1)
+            DllCall("gdi32\SetTextColor", "Ptr", dc,
+                "UInt", this.ColorRef(isError ? 0xB42318 : 0x667085))
+            textBounds := Buffer(16)
+            DllCall("RtlMoveMemory", "Ptr", textBounds, "Ptr", bounds, "UPtr", 16)
+            NumPut("Int", right - Round(8 * A_ScreenDPI / 96), textBounds, 8)
+            DllCall("DrawTextW", "Ptr", dc, "Str", button.Text,
+                "Int", -1, "Ptr", textBounds, "UInt", 0x826)
+        } finally {
+            if savedDc
+                DllCall("gdi32\RestoreDC", "Ptr", dc, "Int", savedDc)
+        }
+        return 4
+    }
+
+    static ColorRef(rgb) {
+        return ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF)
+    }
+}
