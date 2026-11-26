@@ -24,7 +24,8 @@ class HotkApp {
         this.Bindings := HotkeyBindings(Map(
             "NextDesktop", ObjBindMethod(this, "SwitchDesktop", "Right"),
             "PreviousDesktop", ObjBindMethod(this, "SwitchDesktop", "Left"),
-            "NextMonitor", ObjBindMethod(this, "MoveMonitor")))
+            "NextMonitor", ObjBindMethod(this, "MoveMonitor"),
+            "SwapMonitors", ObjBindMethod(this, "SwapMonitors")))
         this.Pending := HotkeySpec.Defaults()
         this.PendingEnabled := HotkeySpec.EnabledDefaults()
         this.MonitorDirection := 1
@@ -32,10 +33,11 @@ class HotkApp {
         this.Saved := this.Pending.Clone()
         this.SavedEnabled := this.PendingEnabled.Clone()
         this.SavedMonitorDirection := this.MonitorDirection
-        this.ShowOnStart := false
+        this.ShowOnStart := true
         this.Capturing := false
         this.Hook := 0
         this.Visible := false
+        this.ShortcutHint := "Alt + " Chr(0xB2) ": show/hide | Alt + Esc: quit"
         this.CaptureMouseKeys := ["~*LButton", "~*RButton", "~*MButton", "~*XButton1", "~*XButton2"]
         this.MouseMessages := [0x0201, 0x0204, 0x0207, 0x020B, 0x00A1, 0x00A4, 0x00A7, 0x00AB]
         this.CaptureClickCallback := ObjBindMethod(this, "OnCaptureMouseClick")
@@ -100,7 +102,7 @@ class HotkApp {
         heading := this.Window.AddText("x24 y20 h44", "For Elodie, my love")
         heading.GetPos(&headingX, , &headingWidth)
         this.Window.AddText("x" (headingX + headingWidth + 6)
-            " y20 w42 h44 Center +0x200 cD86B8A", Chr(0x2665)).SetFont("s30", "Segoe UI Symbol")
+        " y20 w42 h44 Center +0x200 cD86B8A", Chr(0x2665)).SetFont("s30", "Segoe UI Symbol")
         this.Window.SetFont("s10 c344054", "Segoe UI")
         this.Window.AddText("x24 y64 w352 h28 +0x200 c8863B8",
             "Keep up the good work baby !").SetFont("s11", "Segoe Script")
@@ -116,7 +118,6 @@ class HotkApp {
         this.ShortcutInfo.SetFont("s14 bold", "Segoe UI")
         this.Status := this.Window.AddButton("x148 y108 w228 h26 -Tabstop", "")
         this.Status.SetFont("s9", "Segoe UI")
-        this.Status.OnNotify(-12, ObjBindMethod(this, "DrawStatus"))
         this.Status.OnEvent("Click", ObjBindMethod(this, "ShowStatusDetails"))
         this.StatusIsError := false
         this.StatusDetails := ""
@@ -140,7 +141,7 @@ class HotkApp {
             this.EnableButtons[action] := enableIcon
             ; A shorter text box lifts the glyph slightly without covering the border.
             clear := this.Window.AddText("x314 y" (y + 1) " w24 h" (fieldHeight - 6)
-                " Center +0x200 BackgroundFFFFFF cC73B55", Chr(0xD7))
+            " Center +0x200 BackgroundFFFFFF cC73B55", Chr(0xD7))
             clear.SetFont("s22", "Segoe UI")
             clear.OnEvent("Click", ObjBindMethod(this, "Clear", action))
             this.ClearButtons[action] := clear
@@ -151,16 +152,21 @@ class HotkApp {
                 this.MonitorDirectionButton.OnEvent("Click", ObjBindMethod(this, "ToggleMonitorDirection"))
             }
         }
-        this.Window.AddText("x24 y270 w106 h26 Center +0x200", "Version " AppVersion).SetFont("s9 italic c8054A8", "Segoe UI")
-        this.DefaultsButton := this.Window.AddButton("x24 y300 w106 h28 +0x4000",
-            Chr(0x21BA) " Reset")
+        footerY := 156 + HotkeySpec.Actions.Length * 38
+        this.WindowHeight := footerY + 82
+        this.Window.AddText("x24 y" footerY " w106 h26 Center +0x200", "Version " AppVersion).SetFont(
+            "s9 italic c8054A8", "Segoe UI")
+        this.DefaultsButton := this.Window.AddButton("x24 y" (footerY + 30) " w106 h28 +0x4000",
+        Chr(0x21BA) " Reset")
         this.DefaultsButton.SetFont("s10", "Segoe UI Symbol")
-        this.DefaultsButton.OnNotify(-12, ObjBindMethod(this, "DrawDefaultsButton"))
         this.DefaultsButton.OnEvent("Click", ObjBindMethod(this, "UseDefaults"))
-        this.Window.AddText("x248 y270 w128 h26 Center cB85C7A", "Toan").SetFont("s14", "Segoe Script")
-        this.SaveButton := this.Window.AddButton("x248 y300 w128 h28 Default", "Save")
-        this.SaveButton.OnNotify(-12, ObjBindMethod(this, "DrawSaveButton")) ; NM_CUSTOMDRAW
+        this.Window.AddText("x248 y" footerY " w128 h26 Center cB85C7A", "Toan").SetFont("s14", "Segoe Script")
+        this.SaveButton := this.Window.AddButton("x248 y" (footerY + 30) " w128 h28 Default", "Save")
         this.SaveButton.OnEvent("Click", ObjBindMethod(this, "Apply"))
+        this.CustomDraw := GuiCustomDraw(this.Window)
+        this.CustomDraw.Add(this.Status, ObjBindMethod(this, "DrawStatus"))
+        this.CustomDraw.Add(this.DefaultsButton, ObjBindMethod(this, "DrawDefaultsButton"))
+        this.CustomDraw.Add(this.SaveButton, ObjBindMethod(this, "DrawSaveButton"))
         this.Window.OnEvent("Close", ObjBindMethod(this, "Hide"))
         this.Window.OnEvent("Escape", ObjBindMethod(this, "Hide"))
         this.FieldClickCallback := ObjBindMethod(this, "OnFieldClick")
@@ -173,11 +179,15 @@ class HotkApp {
         this.Tooltips.Add(this.StartupButton, "Start Magix with Windows")
         this.Tooltips.Add(this.ShowOnStartButton, "Show settings when Magix starts")
         this.Tooltips.Add(this.ShortcutInfo, "Alt + " Chr(0xB2) ": show/hide UI`nAlt + Esc: quit")
+        this.Tooltips.Add(this.Fields["SwapMonitors"],
+            "Exchange the focused monitor's windows with the next monitor (Alt + R by default)")
     }
 
     Show(*) {
         this.RefreshStartupButton()
-        this.Window.Show("w400 h352")
+        if !this.Capturing && !this.StatusIsError
+            this.SetStatus("")
+        this.Window.Show("w400 h" this.WindowHeight)
         this.Visible := true
         if !this.Capturing
             this.SaveButton.Focus()
@@ -301,10 +311,21 @@ class HotkApp {
     }
 
     SetStatus(message, isError := false, details := "") {
+        if message = ""
+            message := this.ShortcutHint
         this.StatusIsError := isError
         this.StatusDetails := details
         this.Status.Text := message . (isError && details != "" ? " " Chr(0x24D8) : "")
         this.Status.Visible := this.Status.Text != ""
+        DllCall("RedrawWindow", "Ptr", this.Status.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x101)
+        this.RefreshSaveButton()
+    }
+
+    HideStatus() {
+        this.StatusIsError := false
+        this.StatusDetails := ""
+        this.Status.Text := ""
+        this.Status.Visible := false
         DllCall("RedrawWindow", "Ptr", this.Status.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x101)
         this.RefreshSaveButton()
     }
@@ -537,14 +558,14 @@ class HotkApp {
     CancelCaptureOutside(hwnd) {
         if this.Capturing && hwnd != this.Fields[this.CaptureAction].Hwnd {
             this.StopCapture()
-            this.SetStatus("Capture cancelled")
+            this.HideStatus()
         }
     }
 
     OnActivate(wParam, lParam, message, hwnd) {
         if this.Capturing && hwnd = this.Window.Hwnd && (wParam & 0xFFFF) = 0 {
             this.StopCapture()
-            this.SetStatus("Capture cancelled")
+            this.HideStatus()
         }
     }
 
@@ -564,9 +585,18 @@ class HotkApp {
             TrayTip(err.Message, "Magix - Could not move window", 3)
     }
 
+    SwapMonitors(*) {
+        if this.Capturing
+            return
+        try MonitorMover.SwapWithNext()
+        catch as err
+            TrayTip(err.Message, "Magix - Could not swap all windows", 3)
+    }
+
     OnExit(*) {
         if this.Capturing
             this.StopCapture()
         this.Tooltips.Destroy()
+        this.CustomDraw.Destroy()
     }
 }

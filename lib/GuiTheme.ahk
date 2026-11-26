@@ -1,5 +1,48 @@
 #Requires AutoHotkey v2.0
 
+; Paint synchronously in the native notification instead of starting an OnNotify
+; event thread, which AutoHotkey can skip during focus/capture changes.
+class GuiCustomDraw {
+    __New(window) {
+        this.Hwnd := window.Hwnd
+        this.Controls := Map()
+        this.Callback := CallbackCreate(ObjBindMethod(this, "WindowProc"), "Fast", 6)
+        if !DllCall("comctl32\SetWindowSubclass", "Ptr", this.Hwnd,
+            "Ptr", this.Callback, "UPtr", this.Callback, "UPtr", 0, "Int") {
+            CallbackFree(this.Callback)
+            this.Callback := 0
+            throw Error("Could not initialize the settings theme.")
+        }
+    }
+
+    Add(control, draw) {
+        this.Controls[control.Hwnd] := {Control: control, Draw: draw}
+    }
+
+    WindowProc(hwnd, message, wParam, lParam, subclassId, referenceData) {
+        if message = 0x004E && NumGet(lParam, 2 * A_PtrSize, "Int") = -12 { ; NM_CUSTOMDRAW
+            controlHwnd := NumGet(lParam, 0, "Ptr")
+            if this.Controls.Has(controlHwnd) {
+                entry := this.Controls[controlHwnd]
+                return entry.Draw.Call(entry.Control, lParam)
+            }
+        }
+        return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", message,
+            "UPtr", wParam, "Ptr", lParam, "Ptr")
+    }
+
+    Destroy() {
+        if !this.Callback
+            return
+        if DllCall("IsWindow", "Ptr", this.Hwnd, "Int")
+            DllCall("comctl32\RemoveWindowSubclass", "Ptr", this.Hwnd,
+                "Ptr", this.Callback, "UPtr", this.Callback, "Int")
+        CallbackFree(this.Callback)
+        this.Callback := 0
+        this.Controls.Clear()
+    }
+}
+
 class GuiTheme {
     ; Custom-paint a native push button so its colors also work with Windows
     ; visual styles. The control retains its normal keyboard/default-button behavior.

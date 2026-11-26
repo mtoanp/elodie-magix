@@ -1,0 +1,5 @@
+# Generated executables
+/*.exe
+
+# Local settings
+/config.ini

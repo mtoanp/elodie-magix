@@ -4,13 +4,8 @@ class MonitorMover {
     static MoveToNext(hwnd := 0, direction := 1) {
         if direction != 1 && direction != -1
             throw ValueError("Monitor direction must be 1 (next) or -1 (previous).")
+        hwnd := this.ActiveWindow(hwnd)
         if !hwnd
-            hwnd := DllCall("GetForegroundWindow", "Ptr")
-        if !hwnd || !DllCall("IsWindow", "Ptr", hwnd, "Int")
-            return false
-        hwnd := DllCall("GetAncestor", "Ptr", hwnd, "UInt", 2, "Ptr") ; GA_ROOT
-        if RegExMatch(WinGetClass("ahk_id " hwnd),
-            "^(Progman|WorkerW|Shell_TrayWnd|Shell_SecondaryTrayWnd)$")
             return false
 
         ; Keep all coordinates in physical pixels on mixed-DPI displays. Restore the
@@ -25,60 +20,164 @@ class MonitorMover {
             handles := this.Enumerate()
             if handles.Length < 2
                 return false
-            currentHandle := DllCall("MonitorFromWindow", "Ptr", hwnd, "UInt", 2, "Ptr")
-            currentIndex := 0
-            for index, handle in handles {
-                if handle = currentHandle {
-                    currentIndex := index
-                    break
-                }
-            }
-            if !currentIndex
-                throw Error("The display layout changed. Try the shortcut again.")
-
+            currentHandle := this.WindowMonitor(hwnd)
+            targetHandle := this.NextHandle(handles, currentHandle, direction)
             source := this.ReadMonitor(currentHandle)
-            targetIndex := Mod(currentIndex - 1 + direction + handles.Length, handles.Length) + 1
-            target := this.ReadMonitor(handles[targetIndex])
-            placement := this.GetPlacement(hwnd)
-            original := Buffer(placement.Size)
-            DllCall("RtlMoveMemory", "Ptr", original, "Ptr", placement, "UPtr", placement.Size)
-            toolWindow := WinGetExStyle("ahk_id " hwnd) & 0x80 ; WS_EX_TOOLWINDOW
-            rect := this.PlacementToScreen(placement, source, toolWindow)
-            mapped := this.ProjectRect(rect, source.Work, target.Work)
-
-            ; Borderless fullscreen windows should continue to fill the display.
-            windowRect := Buffer(16, 0)
-            if !DllCall("GetWindowRect", "Ptr", hwnd, "Ptr", windowRect, "Int")
-                throw OSError(A_LastError, "Reading the active window")
-            if !(WinGetStyle("ahk_id " hwnd) & 0x00C00000)
-                && this.MatchesBounds(windowRect, source.Bounds) {
-                mapped := target.Bounds
-            }
-
-            this.ScreenToPlacement(placement, mapped, target, toolWindow)
-            ; Let Windows calculate default minimized/maximized positions on the new
-            ; monitor. Keep showCmd and WPF_RESTORETOMAXIMIZED exactly as captured.
-            NumPut("UInt", NumGet(placement, 4, "UInt") & ~1, placement, 4)
-            NumPut("Int", -1, "Int", -1, "Int", -1, "Int", -1, placement, 12)
-            try {
-                if NumGet(placement, 8, "UInt") = 3 {
-                    ; Windows does not relocate an already-maximized window just
-                    ; because rcNormalPosition changes. Restore without activating
-                    ; on the destination, then reapply its original maximized state.
-                    NumPut("UInt", 4, placement, 8) ; SW_SHOWNOACTIVATE
-                    this.SetPlacement(hwnd, placement)
-                    NumPut("UInt", 3, placement, 8) ; SW_SHOWMAXIMIZED
-                }
-                this.SetPlacement(hwnd, placement)
-            } catch as err {
-                DllCall("SetWindowPlacement", "Ptr", hwnd, "Ptr", original, "Int")
-                throw err
-            }
+            target := this.ReadMonitor(targetHandle)
+            this.ApplyMove(this.PrepareMove(hwnd, source, target))
             return true
         } finally {
             if previousDpi
                 DllCall("SetThreadDpiAwarenessContext", "Ptr", previousDpi, "Ptr")
             Critical(previousCritical)
+        }
+    }
+
+    static SwapWithNext(hwnd := 0) {
+        hwnd := this.ActiveWindow(hwnd)
+        if !hwnd
+            return false
+        previousCritical := A_IsCritical
+        Critical(true)
+        previousDpi := 0
+        try {
+            previousDpi := DllCall("SetThreadDpiAwarenessContext", "Ptr", -3, "Ptr")
+            if !previousDpi
+                throw OSError(A_LastError, "Changing display DPI context")
+            handles := this.Enumerate()
+            if handles.Length < 2
+                return false
+            sourceHandle := this.WindowMonitor(hwnd)
+            targetHandle := this.NextHandle(handles, sourceHandle)
+            source := this.ReadMonitor(sourceHandle)
+            target := this.ReadMonitor(targetHandle)
+            moves := []
+            errors := []
+            ; Capture both groups and their placements before moving anything. A
+            ; moved window must never become a candidate for the opposite group.
+            for window in this.ListWindows() {
+                try {
+                    if !this.IsSwapCandidate(window)
+                        continue
+                    handle := this.WindowMonitor(window)
+                    if handle = sourceHandle
+                        moves.Push(this.PrepareMove(window, source, target))
+                    else if handle = targetHandle
+                        moves.Push(this.PrepareMove(window, target, source))
+                } catch as err {
+                    errors.Push(err.Message)
+                }
+            }
+            try {
+                ; WinGetList returns topmost first. Move from the bottom upwards
+                ; so maximized windows keep their relative stacking order.
+                Loop moves.Length {
+                    move := moves[moves.Length - A_Index + 1]
+                    try this.ApplyMove(move, false)
+                    catch as err
+                        errors.Push(err.Message)
+                }
+            } finally {
+                ; Maximizing another application's window can change focus.
+                DllCall("SetForegroundWindow", "Ptr", hwnd, "Int")
+            }
+            if errors.Length
+                throw Error("Could not swap " errors.Length " window(s). Other windows were processed.`n"
+                    errors[1])
+            return moves.Length > 0
+        } finally {
+            if previousDpi
+                DllCall("SetThreadDpiAwarenessContext", "Ptr", previousDpi, "Ptr")
+            Critical(previousCritical)
+        }
+    }
+
+    static ActiveWindow(hwnd := 0) {
+        if !hwnd
+            hwnd := DllCall("GetForegroundWindow", "Ptr")
+        if !hwnd || !DllCall("IsWindow", "Ptr", hwnd, "Int")
+            return 0
+        hwnd := DllCall("GetAncestor", "Ptr", hwnd, "UInt", 2, "Ptr") ; GA_ROOT
+        if RegExMatch(WinGetClass("ahk_id " hwnd),
+            "^(Progman|WorkerW|Shell_TrayWnd|Shell_SecondaryTrayWnd)$")
+            return 0
+        return hwnd
+    }
+
+    static WindowMonitor(hwnd) {
+        return DllCall("MonitorFromWindow", "Ptr", hwnd, "UInt", 2, "Ptr")
+    }
+
+    static NextHandle(handles, current, direction := 1) {
+        for index, handle in handles {
+            if handle = current
+                return handles[Mod(index - 1 + direction + handles.Length, handles.Length) + 1]
+        }
+        throw Error("The display layout changed. Try the shortcut again.")
+    }
+
+    static ListWindows() {
+        return WinGetList()
+    }
+
+    static IsSwapCandidate(hwnd) {
+        if !DllCall("IsWindowVisible", "Ptr", hwnd, "Int")
+            return false
+        if RegExMatch(WinGetClass("ahk_id " hwnd),
+            "^(Progman|WorkerW|Shell_TrayWnd|Shell_SecondaryTrayWnd|NotifyIconOverflowWindow|tooltips_class32|#32768)$")
+            return false
+        ; Skip transient shell overlays and windows cloaked by another virtual
+        ; desktop. Owned dialogs and ordinary floating tool windows still move.
+        if WinGetExStyle("ahk_id " hwnd) & 0x08000000 ; WS_EX_NOACTIVATE
+            return false
+        cloaked := 0
+        if DllCall("dwmapi\DwmGetWindowAttribute", "Ptr", hwnd, "UInt", 14,
+            "UInt*", &cloaked, "UInt", 4, "Int") = 0 && cloaked ; DWMWA_CLOAKED
+            return false
+        return true
+    }
+
+    static PrepareMove(hwnd, source, target) {
+        placement := this.GetPlacement(hwnd)
+        original := Buffer(placement.Size)
+        DllCall("RtlMoveMemory", "Ptr", original, "Ptr", placement, "UPtr", placement.Size)
+        toolWindow := WinGetExStyle("ahk_id " hwnd) & 0x80 ; WS_EX_TOOLWINDOW
+        rect := this.PlacementToScreen(placement, source, toolWindow)
+        mapped := this.ProjectRect(rect, source.Work, target.Work)
+
+        ; Borderless fullscreen windows should continue to fill the display.
+        windowRect := Buffer(16, 0)
+        if !DllCall("GetWindowRect", "Ptr", hwnd, "Ptr", windowRect, "Int")
+            throw OSError(A_LastError, "Reading window bounds")
+        if !(WinGetStyle("ahk_id " hwnd) & 0x00C00000)
+            && this.MatchesBounds(windowRect, source.Bounds)
+            mapped := target.Bounds
+
+        this.ScreenToPlacement(placement, mapped, target, toolWindow)
+        ; Recalculate minimized/maximized positions on the destination monitor,
+        ; preserving WPF_RESTORETOMAXIMIZED and the original window state.
+        NumPut("UInt", NumGet(placement, 4, "UInt") & ~1, placement, 4)
+        NumPut("Int", -1, "Int", -1, "Int", -1, "Int", -1, placement, 12)
+        return {Hwnd: hwnd, Placement: placement, Original: original}
+    }
+
+    static ApplyMove(move, activate := true) {
+        placement := move.Placement
+        try {
+            showCommand := NumGet(placement, 8, "UInt")
+            if showCommand = 3 {
+                ; rcNormalPosition alone cannot relocate a maximized window.
+                NumPut("UInt", 4, placement, 8) ; SW_SHOWNOACTIVATE
+                this.SetPlacement(move.Hwnd, placement)
+                NumPut("UInt", 3, placement, 8) ; SW_SHOWMAXIMIZED
+            } else if !activate {
+                NumPut("UInt", showCommand = 2 ? 7 : 4, placement, 8)
+                ; SW_SHOWMINNOACTIVE / SW_SHOWNOACTIVATE preserve window state.
+            }
+            this.SetPlacement(move.Hwnd, placement)
+        } catch as err {
+            DllCall("SetWindowPlacement", "Ptr", move.Hwnd, "Ptr", move.Original, "Int")
+            throw err
         }
     }
 
@@ -118,7 +217,7 @@ class MonitorMover {
 
     static SetPlacement(hwnd, placement) {
         if !DllCall("SetWindowPlacement", "Ptr", hwnd, "Ptr", placement, "Int")
-            throw OSError(A_LastError, "Moving the active window")
+            throw OSError(A_LastError, "Moving a window")
     }
 
     static ReadRect(buffer, offset := 0) {

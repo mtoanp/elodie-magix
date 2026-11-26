@@ -1,16 +1,19 @@
 #Requires AutoHotkey v2.0
 
 class HotkeySpec {
-    static Actions := ["NextDesktop", "PreviousDesktop", "NextMonitor"]
+    static Actions := ["NextDesktop", "PreviousDesktop", "NextMonitor", "SwapMonitors"]
     static Labels := Map("NextDesktop", "Next Desktop",
-        "PreviousDesktop", "Prev Desktop", "NextMonitor", "Switch Monitor")
+        "PreviousDesktop", "Prev Desktop", "NextMonitor", "Switch Monitor",
+        "SwapMonitors", "Swap Monitors")
 
     static Defaults() {
-        return Map("NextDesktop", "!z", "PreviousDesktop", "!a", "NextMonitor", "!e")
+        return Map("NextDesktop", "!z", "PreviousDesktop", "!a", "NextMonitor", "!e",
+            "SwapMonitors", "!r")
     }
 
     static EnabledDefaults() {
-        return Map("NextDesktop", true, "PreviousDesktop", true, "NextMonitor", true)
+        return Map("NextDesktop", true, "PreviousDesktop", true, "NextMonitor", true,
+            "SwapMonitors", true)
     }
 
     ; Use one representation for aliases, modifier order and physical key identity.
@@ -143,7 +146,9 @@ class HotkeySpec {
 class HotkeyBindings {
     __New(callbacks) {
         this.Callbacks := callbacks
-        this.Current := Map("NextDesktop", "", "PreviousDesktop", "", "NextMonitor", "")
+        this.Current := Map()
+        for action in HotkeySpec.Actions
+            this.Current[action] := ""
     }
 
     ; Disable the entire old set before rebinding, so swaps and cleared keys work.
@@ -212,7 +217,7 @@ class ConfigStore {
     }
 
     LoadShowOnStart() {
-        value := FileExist(this.Path) ? IniRead(this.Path, "Interface", "ShowOnStart", "0") : "0"
+        value := FileExist(this.Path) ? IniRead(this.Path, "Interface", "ShowOnStart", "1") : "1"
         if value != "0" && value != "1"
             throw ValueError("ShowOnStart must be 0 or 1.")
         return value = "1"
