@@ -1,5 +1,8 @@
 # Generated executables
 /*.exe
 
+# Generated public signing certificate
+# /mtoanp.cer
+
 # Local settings
 /config.ini

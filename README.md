@@ -22,3 +22,19 @@ To compile from PowerShell:
 ```powershell
 & 'C:\Program Files\AutoHotkey\Compiler\Ahk2Exe.exe' /in "Elodie's Magix.ahk" /out "Elodie's Magix.exe" /base 'C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe'
 ```
+
+## Sign the EXE
+
+After compiling, close the application and run:
+
+```powershell
+.\sign.ps1
+```
+
+This creates or reuses a local `mtoanp` code-signing certificate, exports the
+public `mtoanp.cer`, and signs `Elodie's Magix.exe` with SHA-256. The non-exportable
+private key stays in `Cert:\CurrentUser\My` on this Windows account and PC.
+Run the tool again after each compilation. No Windows trust settings are changed.
+The certificate lasts one year; signatures have no trusted timestamp.
+Self-signed certificates do not remove SmartScreen warnings on other PCs:
+[Microsoft guidance](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
