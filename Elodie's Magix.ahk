@@ -1,5 +1,16 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
+
+; Author: mtoanp
+; These directives also apply when compiling with AHK++.
+; AppVersion below supplies both the UI and EXE version details.
+;@Ahk2Exe-SetName Elodie's Magix
+;@Ahk2Exe-SetDescription Virtual Desktop & monitor outils
+;@Ahk2Exe-SetCompanyName mtoanp
+;@Ahk2Exe-Set Author, mtoanp
+;@Ahk2Exe-SetCopyright Copyright (c) 2026 mtoanp
+;@Ahk2Exe-SetOrigFilename Elodie's Magix.exe
+
 #Include %A_LineFile%\..\lib\Hotkeys.ahk
 #Include %A_LineFile%\..\lib\MonitorMover.ahk
 #Include %A_LineFile%\..\lib\DesktopCycler.ahk
@@ -7,7 +18,9 @@
 #Include %A_LineFile%\..\lib\StartupManager.ahk
 #Include %A_LineFile%\..\lib\ControlTooltips.ahk
 
-AppVersion := "1.0.0"
+; Edit only this version; keep its compiler directive directly below it.
+AppVersion := "1.0.2"
+;@Ahk2Exe-SetVersion %A_PriorLine~^AppVersion\s*:=\s*"([^"]+)".*$~$1%
 
 ; The guard also allows the test runner to include these classes without starting
 ; a background instance. Compiled scripts use an embedded A_LineFile resource.
@@ -581,16 +594,12 @@ class HotkApp {
         if this.Capturing
             return
         try MonitorMover.MoveToNext(, this.MonitorDirection)
-        catch as err
-            TrayTip(err.Message, "Magix - Could not move window", 3)
     }
 
     SwapMonitors(*) {
         if this.Capturing
             return
         try MonitorMover.SwapWithNext()
-        catch as err
-            TrayTip(err.Message, "Magix - Could not swap all windows", 3)
     }
 
     OnExit(*) {
