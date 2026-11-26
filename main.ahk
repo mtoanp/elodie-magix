@@ -3,13 +3,17 @@
 
 ; Author: mtoanp
 ; These directives also apply when compiling with AHK++.
-; AppVersion below supplies both the UI and EXE version details.
-;@Ahk2Exe-SetName Elodie's Magix
-;@Ahk2Exe-SetDescription Virtual Desktop & monitor outils
-;@Ahk2Exe-SetCompanyName mtoanp
-;@Ahk2Exe-Set Author, mtoanp
-;@Ahk2Exe-SetCopyright Copyright (c) 2026 mtoanp
-;@Ahk2Exe-SetOrigFilename Elodie's Magix.exe
+; Read metadata.ini and its defaults at compile time.
+;@Ahk2Exe-Obey U_Metadata, #Include %A_ScriptDir%\lib\BuildMetadata.ahk`nLoadCompilerMetadata(), 7
+;@Ahk2Exe-ExeName %A_ScriptDir%\app\Elodie's Magix.exe
+;@Ahk2Exe-SetMainIcon %U_Metadata%
+;@Ahk2Exe-SetName %U_Metadata1%
+;@Ahk2Exe-SetDescription %U_Metadata2%
+;@Ahk2Exe-SetCompanyName %U_Metadata3%
+;@Ahk2Exe-Set Author, %U_Metadata4%
+;@Ahk2Exe-SetCopyright %U_Metadata5%
+;@Ahk2Exe-SetOrigFilename %U_Metadata6%
+;@Ahk2Exe-SetVersion %U_Metadata7%
 
 #Include %A_LineFile%\..\lib\Hotkeys.ahk
 #Include %A_LineFile%\..\lib\MonitorMover.ahk
@@ -17,10 +21,9 @@
 #Include %A_LineFile%\..\lib\GuiTheme.ahk
 #Include %A_LineFile%\..\lib\StartupManager.ahk
 #Include %A_LineFile%\..\lib\ControlTooltips.ahk
+#Include %A_LineFile%\..\lib\BuildMetadata.ahk
 
-; Edit only this version; keep its compiler directive directly below it.
-AppVersion := "1.0.2"
-;@Ahk2Exe-SetVersion %A_PriorLine~^AppVersion\s*:=\s*"([^"]+)".*$~$1%
+AppVersion := GetAppVersion()
 
 ; The guard also allows the test runner to include these classes without starting
 ; a background instance. Compiled scripts use an embedded A_LineFile resource.

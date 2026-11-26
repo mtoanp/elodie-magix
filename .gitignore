@@ -1,8 +1,7 @@
 # Generated executables
 /*.exe
+app/
 
 # Generated public signing certificate
 # /mtoanp.cer
 
-# Local settings
-/config.ini

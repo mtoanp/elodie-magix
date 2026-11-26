@@ -8,7 +8,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 if ($env:OS -ne 'Windows_NT') { throw 'Signing requires Windows.' }
-if ([string]::IsNullOrWhiteSpace($ExePath)) { $ExePath = Join-Path $PSScriptRoot "Elodie's Magix.exe" }
+if ([string]::IsNullOrWhiteSpace($ExePath)) { $ExePath = Join-Path $PSScriptRoot "app\Elodie's Magix.exe" }
 if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) {
     throw 'Compile the application first, then run .\sign.ps1.'
 }

@@ -14,13 +14,15 @@ Run: Ctrl+F9
 Run selection: Ctrl+F8
 Stop: Ctrl+F6
 
-Run `Elodie's Magix.ahk` with AutoHotkey v2, or run the compiled
-`Elodie's Magix.exe` directly. Keep `config.ini` beside the script or executable.
+Run `main.ahk` with AutoHotkey v2, or run the compiled
+`app/Elodie's Magix.exe` directly. Keep `config.ini` beside the script or executable.
+
+Set `Version` in `metadata.ini` to change the version shown in the app and embedded in the EXE.
 
 To compile from PowerShell:
 
 ```powershell
-& 'C:\Program Files\AutoHotkey\Compiler\Ahk2Exe.exe' /in "Elodie's Magix.ahk" /out "Elodie's Magix.exe" /base 'C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe'
+& 'C:\Program Files\AutoHotkey\Compiler\Ahk2Exe.exe' /in 'main.ahk' /base 'C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe'
 ```
 
 ## Sign the EXE
@@ -32,7 +34,7 @@ After compiling, close the application and run:
 ```
 
 This creates or reuses a local `mtoanp` code-signing certificate, exports the
-public `mtoanp.cer`, and signs `Elodie's Magix.exe` with SHA-256. The non-exportable
+public `mtoanp.cer`, and signs `app/Elodie's Magix.exe` with SHA-256. The non-exportable
 private key stays in `Cert:\CurrentUser\My` on this Windows account and PC.
 Run the tool again after each compilation. No Windows trust settings are changed.
 The certificate lasts one year; signatures have no trusted timestamp.
