@@ -14,16 +14,13 @@ Run: Ctrl+F9
 Run selection: Ctrl+F8
 Stop: Ctrl+F6
 
-Run `main.ahk` with AutoHotkey v2, or run the compiled
-`app/Elodie's Magix.exe` directly. Keep `config.ini` beside the script or executable.
-
-Set `Version` in `metadata.ini` to change the version shown in the app and embedded in the EXE.
-
-To compile from PowerShell:
+To manual compile from PowerShell:
 
 ```powershell
 & 'C:\Program Files\AutoHotkey\Compiler\Ahk2Exe.exe' /in 'main.ahk' /base 'C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe'
 ```
+
+build find in /app
 
 ## Sign the EXE
 

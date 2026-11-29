@@ -4,7 +4,7 @@
 ; Author: mtoanp
 ; These directives also apply when compiling with AHK++.
 ; Read metadata.ini and its defaults at compile time.
-;@Ahk2Exe-Obey U_Metadata, #Include %A_ScriptDir%\lib\BuildMetadata.ahk`nLoadCompilerMetadata(), 7
+;@Ahk2Exe-Obey U_Metadata, #Include %A_ScriptDir%\lib\BuildMetadata.ahk`nLoadCompilerMetadata(), 9
 ;@Ahk2Exe-ExeName %A_ScriptDir%\app\Elodie's Magix.exe
 ;@Ahk2Exe-SetMainIcon %U_Metadata%
 ;@Ahk2Exe-SetName %U_Metadata1%
@@ -14,6 +14,8 @@
 ;@Ahk2Exe-SetCopyright %U_Metadata5%
 ;@Ahk2Exe-SetOrigFilename %U_Metadata6%
 ;@Ahk2Exe-SetVersion %U_Metadata7%
+;@Ahk2Exe-Set HeaderTitle, %U_Metadata8%
+;@Ahk2Exe-Set HeaderSubtitle, %U_Metadata9%
 
 #Include %A_LineFile%\..\lib\Hotkeys.ahk
 #Include %A_LineFile%\..\lib\MonitorMover.ahk
@@ -63,7 +65,7 @@ class HotkApp {
     Start() {
         Persistent(true)
         InstallKeybdHook()
-        A_IconTip := "Elodie's Magix happen with Alt + " Chr(0xB2)
+        A_IconTip := this.Window.Title " happen with Alt + " Chr(0xB2)
         A_TrayMenu.Delete()
         A_TrayMenu.Add("Configure hotkeys", ObjBindMethod(this, "Show"))
         A_TrayMenu.Default := "Configure hotkeys"
@@ -112,16 +114,18 @@ class HotkApp {
 
     BuildGui() {
         global AppVersion
-        this.Window := Gui("-MaximizeBox -MinimizeBox", "Elodie's Magix")
+        this.Window := Gui("-MaximizeBox -MinimizeBox",
+            GetAppMetadataValue("Name", "Elodie's Magix", "ProductName"))
         this.Window.BackColor := "FFF8FB"
         this.Window.SetFont("s18 cC25478", "Segoe Script")
-        heading := this.Window.AddText("x24 y20 h44", "For Elodie, my love")
+        heading := this.Window.AddText("x24 y20 h44",
+            GetAppMetadataValue("HeaderTitle", "For Elodie, my love"))
         heading.GetPos(&headingX, , &headingWidth)
         this.Window.AddText("x" (headingX + headingWidth + 6)
         " y20 w42 h44 Center +0x200 cD86B8A", Chr(0x2665)).SetFont("s30", "Segoe UI Symbol")
         this.Window.SetFont("s10 c344054", "Segoe UI")
         this.Window.AddText("x24 y64 w352 h28 +0x200 c8863B8",
-            "Keep up the good work baby !").SetFont("s11", "Segoe Script")
+            GetAppMetadataValue("HeaderSubtitle", "Keep up the good work baby !")).SetFont("s11", "Segoe Script")
         this.TaskViewButton := this.Window.AddText("x24 y110 w24 h24 Center +0x200 c667085", Chr(0xE80F))
         this.TaskViewButton.SetFont("s14 cC25478", "Segoe MDL2 Assets")
         this.TaskViewButton.OnEvent("Click", ObjBindMethod(this, "ShowTaskView"))
