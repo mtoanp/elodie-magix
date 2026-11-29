@@ -21,6 +21,7 @@ To manual compile from PowerShell:
 ```
 
 build find in /app
+starter: %APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup
 
 ## Sign the EXE
 

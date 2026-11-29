@@ -63,8 +63,6 @@ class StartupManager {
         }
         if existing.Length
             return
-        if FileExist(this.LinkPath)
-            throw Error("A different program already uses the startup shortcut name: " this.LinkPath)
         if !FileExist(this.EntryPoint)
             throw Error("The app must be saved to disk before enabling Windows startup.")
         target := this.Compiled ? this.EntryPoint : this.Interpreter
@@ -74,6 +72,7 @@ class StartupManager {
             DirCreate(this.Folder)
         SplitPath(this.EntryPoint, , &workingDirectory)
         arguments := this.Compiled ? "" : Chr(34) this.EntryPoint Chr(34)
+        ; Reuse the app's named shortcut when it points to another build or location.
         FileCreateShortcut(target, this.LinkPath, workingDirectory, arguments,
             "Start Elodie's Magix when signing in to Windows")
     }
