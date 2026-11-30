@@ -20,6 +20,8 @@
 #Include %A_LineFile%\..\lib\Hotkeys.ahk
 #Include %A_LineFile%\..\lib\MonitorMover.ahk
 #Include %A_LineFile%\..\lib\DesktopCycler.ahk
+#Include %A_LineFile%\..\lib\WindowPinning.ahk
+#Include %A_LineFile%\..\lib\WindowFeedback.ahk
 #Include %A_LineFile%\..\lib\GuiTheme.ahk
 #Include %A_LineFile%\..\lib\StartupManager.ahk
 #Include %A_LineFile%\..\lib\ControlTooltips.ahk
@@ -39,11 +41,13 @@ class HotkApp {
         this.Store := ConfigStore(configPath)
         this.Startup := StartupManager()
         this.Desktops := DesktopCycler()
+        this.Feedback := WindowFeedback()
         this.Bindings := HotkeyBindings(Map(
             "NextDesktop", ObjBindMethod(this, "SwitchDesktop", "Right"),
             "PreviousDesktop", ObjBindMethod(this, "SwitchDesktop", "Left"),
             "NextMonitor", ObjBindMethod(this, "MoveMonitor"),
-            "SwapMonitors", ObjBindMethod(this, "SwapMonitors")))
+            "SwapMonitors", ObjBindMethod(this, "SwapMonitors"),
+            "ToggleAllDesktops", ObjBindMethod(this, "ToggleAllDesktops")))
         this.Pending := HotkeySpec.Defaults()
         this.PendingEnabled := HotkeySpec.EnabledDefaults()
         this.MonitorDirection := 1
@@ -201,6 +205,8 @@ class HotkApp {
         this.Tooltips.Add(this.ShortcutInfo, "Alt + " Chr(0xB2) ": show/hide UI`nAlt + Esc: quit")
         this.Tooltips.Add(this.Fields["SwapMonitors"],
             "Exchange the focused monitor's windows with the next monitor (Alt + R by default)")
+        this.Tooltips.Add(this.Fields["ToggleAllDesktops"],
+            "Pin/unpin the active window on all desktops (Alt + T by default)")
     }
 
     Show(*) {
@@ -609,9 +615,27 @@ class HotkApp {
         try MonitorMover.SwapWithNext()
     }
 
+    ToggleAllDesktops(hotkeyName := "", *) {
+        if this.Capturing
+            return
+        hwnd := MonitorMover.ActiveWindow()
+        if !hwnd
+            return
+        try {
+            pinned := WindowPinning.Toggle(hwnd)
+            this.Feedback.Flash(hwnd, pinned ? "32D74B" : "FF9F0A")
+        }
+        catch as err
+            TrayTip(err.Message, "Magix - Could not pin/unpin window", 3)
+        ; A held key should change the pin once, even when keyboard repeat starts.
+        if hotkeyName != ""
+            KeyWait(RegExReplace(hotkeyName, "^[\$\^!+#]+"))
+    }
+
     OnExit(*) {
         if this.Capturing
             this.StopCapture()
+        this.Feedback.Stop()
         this.Tooltips.Destroy()
         this.CustomDraw.Destroy()
     }

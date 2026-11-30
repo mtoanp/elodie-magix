@@ -1,19 +1,19 @@
 #Requires AutoHotkey v2.0
 
 class HotkeySpec {
-    static Actions := ["NextDesktop", "PreviousDesktop", "NextMonitor", "SwapMonitors"]
+    static Actions := ["NextDesktop", "PreviousDesktop", "NextMonitor", "SwapMonitors", "ToggleAllDesktops"]
     static Labels := Map("NextDesktop", "Next Desktop",
         "PreviousDesktop", "Prev Desktop", "NextMonitor", "Switch Monitor",
-        "SwapMonitors", "Swap Monitors")
+        "SwapMonitors", "Swap Monitors", "ToggleAllDesktops", "Pin Window")
 
     static Defaults() {
         return Map("NextDesktop", "!z", "PreviousDesktop", "!a", "NextMonitor", "!e",
-            "SwapMonitors", "!r")
+            "SwapMonitors", "!r", "ToggleAllDesktops", "!t")
     }
 
     static EnabledDefaults() {
         return Map("NextDesktop", true, "PreviousDesktop", true, "NextMonitor", true,
-            "SwapMonitors", true)
+            "SwapMonitors", true, "ToggleAllDesktops", true)
     }
 
     ; Use one representation for aliases, modifier order and physical key identity.

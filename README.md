@@ -3,6 +3,22 @@
 Alt + ²: show/hide UI
 Alt + ESC: quit
 
+Alt + T: toggle **Show this window on all desktops** for the active window
+(**Afficher cette fenêtre sur tous les bureaux** in Windows 11). Press again to
+unpin it. Change or disable the shortcut in the **Pin Window** settings row.
+Existing configurations use Alt + T until you save a different shortcut.
+The targeted window's outline flashes once for about 150 ms: bright green when
+pinned, vivid orange when unpinned. The thicker border follows the window's rounded
+corner preference and stays square for maximized windows.
+
+This action uses undocumented Windows shell interfaces and may need an update
+after Windows changes. If the entire app is already set to appear on all desktops,
+turn off **Show windows from this app on all desktops** in Task View first.
+
+To check configuration migration and native pin/unpin behavior, run
+`AutoHotkey64.exe /ErrorStdOut tests\WindowPinning.ahk` on the normal Windows
+desktop. The check briefly shows its own test window and closes it afterwards.
+
 # With AHK++
 
 Install AutoHotkey v2 and Ahk2Exe, AHK++ vscode ext
