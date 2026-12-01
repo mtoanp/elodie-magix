@@ -84,21 +84,26 @@ Self-signed certificates do not remove SmartScreen warnings on other PCs:
 
 The **Check for updates** button in a compiled EXE queries the public GitHub
 `releases/latest` API without credentials. A newer stable `vMAJOR.MINOR.PATCH`
-release shows its version and notes, with **Update now**, **View release** and
-**Later** buttons. Development `.ahk` scripts cannot update themselves.
+release shows the current and latest versions and its notes, with **UPDATE NOW**
+and **View release** buttons. Close the update window with its title-bar **X**.
+Development `.ahk` scripts cannot update themselves.
 
 **Update now** downloads the executable with progress and cancellation, verifies
 its SHA-256 digest, byte length, PE architecture, version and pinned publisher
 certificate, then saves the current settings. It replaces the existing EXE,
-cleans temporary download/worker files and shows:
+cleans temporary download/worker files and shows **Update successful**, with the
+updated version in the window title (for example, **Elodie Magix v 1.3.1**).
 
-> Update successful. Please restart the application
-
-The current instance keeps running. Close and reopen the app to use the new
-version. Update checks are disabled in that instance until it is restarted.
+Click the green **RESTART** button to close Magix and open its folder in Explorer
+with the updated executable selected. Double-click the app there to launch the
+new version. Until the current instance closes, it keeps running with update
+checks disabled.
 The flow creates no backups or restart-marker files and performs no rollback or
-automatic launch. Windows releases the running process's old loaded image when
-that instance exits. Configuration files and Windows startup shortcuts stay in place.
+automatic launch. Windows locks the old loaded image until its process exits.
+A hidden cleanup command deletes that temporary image as soon as the current
+instance closes, without waiting for another launch or creating script files.
+The next-launch cleanup remains a fallback. Configuration files and Windows
+startup shortcuts stay in place.
 
 The temporary Windows PowerShell 5.1 worker is embedded by Ahk2Exe using
 `FileInstall`; the portable distribution remains a single EXE. The application

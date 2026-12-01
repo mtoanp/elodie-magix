@@ -57,13 +57,13 @@ function Stop-Fixture([string]$Path) {
         $process.Dispose()
     }
 }
-function New-Scenario([string]$Name) {
+function New-Scenario([string]$Name, [string]$Arguments = '') {
     $directory = Join-Path $work $Name
     [IO.Directory]::CreateDirectory($directory) | Out-Null
     $target = Join-Path $directory "Portable app's [test].exe"
     [IO.File]::Copy($oldExe, $target)
     [IO.File]::WriteAllText((Join-Path $directory 'config.ini'), '[Custom] Preserve=all settings')
-    $parent = Start-Fixture $target
+    $parent = Start-Fixture $target $Arguments
     Assert (-not $parent.WaitForExit(200)) 'Fixture did not start.'
     return [pscustomobject]@{Directory = $directory; Target = $target; Parent = $parent}
 }
@@ -99,6 +99,11 @@ testHost := FixtureApp()
 testUpdater := AppUpdater(testHost)
 Persistent(true)
 for arg in A_Args {
+    if arg = "--cleanup-on-exit" {
+        testUpdater.RestartPending := true
+        OnExit((*) => testUpdater.Shutdown())
+        SetTimer(() => (FileExist(A_ScriptDir "\exit.signal") ? ExitApp() : 0), 50)
+    }
     if arg = "--test-updater-ui" {
         app := FixtureApp()
         updater := AppUpdater(app)
@@ -336,6 +341,27 @@ class FixtureUpdater extends AppUpdater {
             if ($null -ne $manual) { if (-not $manual.HasExited) { $manual.Kill(); $null = $manual.WaitForExit(5000) }; $manual.Dispose() }
             Stop-Fixture $scenario.Target
         }
+    }
+    Test 'closing the old instance deletes its loaded-image file without a restart' {
+        $scenario = New-Scenario 'exit-cleanup' '--cleanup-on-exit'
+        $disposed = $false
+        try {
+            Install-VerifiedUpdate $scenario.Target $newExe $release '1.2.1' $oldHash
+            $pattern = [IO.Path]::GetFileName($scenario.Target) + '~RF*.TMP'
+            Assert (@(Get-ChildItem -LiteralPath $scenario.Directory -File -Filter $pattern).Count -gt 0) 'No loaded-image file was produced for the regression test.'
+            [IO.File]::WriteAllText((Join-Path $scenario.Directory 'exit.signal'), '')
+            Assert ($scenario.Parent.WaitForExit(10000)) 'Original instance did not exit normally.'
+            $scenario.Parent.Dispose()
+            $disposed = $true
+            $deadline = (Get-Date).AddSeconds(10)
+            while (@(Get-ChildItem -LiteralPath $scenario.Directory -File -Filter $pattern).Count -gt 0 -and (Get-Date) -lt $deadline) {
+                Start-Sleep -Milliseconds 100
+            }
+            Assert (@(Get-ChildItem -LiteralPath $scenario.Directory -File -Filter $pattern).Count -eq 0) 'The old image was not deleted after exit.'
+            Assert ((Get-FileHash -LiteralPath $scenario.Target).Hash -ceq (Get-FileHash -LiteralPath $newExe).Hash) 'Cleanup changed the new EXE.'
+            [IO.File]::Delete((Join-Path $scenario.Directory 'exit.signal'))
+            Assert (@(Get-ChildItem -LiteralPath $scenario.Directory -File).Count -eq 2) 'Exit cleanup left extra files.'
+        } finally { if (-not $disposed) { Stop-Scenario $scenario } else { Stop-Fixture $scenario.Target } }
     }
     Test 'invalid downloads leave the original EXE and process untouched' {
         $scenario = New-Scenario 'bad-download'

@@ -59,26 +59,29 @@ class AppUpdater {
         this.Dialog.SetFont("s17 cC25478", "Segoe Script")
         this.Dialog.AddText("x24 y18 w512 h40", "A little more Magix")
         this.Dialog.SetFont("s10 c344054", "Segoe UI")
-        this.Versions := this.Dialog.AddText("x24 y66 w512 h40", "Current version: " this.CurrentVersion)
-        this.Notes := this.Dialog.AddEdit("x24 y114 w512 h236 ReadOnly BackgroundFFFFFF",
+        this.CurrentVersionLabel := this.Dialog.AddText("x24 y64 w244 h28 +0x200 c8863B8",
+            "Current: " this.CurrentVersion)
+        this.LatestVersionLabel := this.Dialog.AddText("x292 y64 w244 h28 Right +0x200 c8863B8", "Latest: ...")
+        for label in [this.CurrentVersionLabel, this.LatestVersionLabel]
+            label.SetFont("s11", "Segoe Script")
+        this.Notes := this.Dialog.AddEdit("x24 y106 w512 h244 ReadOnly BackgroundFFFFFF",
             "Checking GitHub for updates...")
-        this.ProgressText := this.Dialog.AddText("x24 y362 w512 h36 c8863B8", "Checking for updates...")
+        this.ProgressText := this.Dialog.AddText("x24 y370 w376 h32 c8863B8", "Checking for updates...")
+        this.ProgressText.SetFont("s9", "Segoe UI")
         this.Progress := this.Dialog.AddProgress("x24 y402 w512 h8 c8863B8 BackgroundF1EFF9 +0x8")
         SendMessage(0x040A, 1, 35, this.Progress.Hwnd) ; PBM_SETMARQUEE
-        this.UpdateButton := this.Dialog.AddButton("x24 y430 w156 h32 Disabled Default", "Update now")
-        this.ViewButton := this.Dialog.AddButton("x202 y430 w156 h32 Disabled", "View release")
-        this.LaterButton := this.Dialog.AddButton("x380 y430 w156 h32", "Later")
+        this.UpdateButton := this.Dialog.AddButton("x164 y430 w232 h44 Disabled Default", "UPDATE NOW")
+        this.UpdateButton.SetFont("s11 bold", "Segoe UI")
+        this.ViewButton := this.Dialog.AddButton("x416 y362 w120 h32 Disabled", "View release")
         this.UpdateButton.OnEvent("Click", ObjBindMethod(this, "Update"))
         this.ViewButton.OnEvent("Click", (*) => this.ViewRelease())
-        this.LaterButton.OnEvent("Click", ObjBindMethod(this, "Close"))
         this.Dialog.OnEvent("Close", ObjBindMethod(this, "Close"))
         this.Dialog.OnEvent("Escape", ObjBindMethod(this, "Close"))
         this.Draw := GuiCustomDraw(this.Dialog)
         this.Draw.Add(this.UpdateButton, (button, data) => GuiTheme.DrawSaveButton(button, data, true))
-        for button in [this.ViewButton, this.LaterButton]
-            this.Draw.Add(button, (control, data) => GuiTheme.DrawUtilityButton(control, data))
+        this.Draw.Add(this.ViewButton, (control, data) => GuiTheme.DrawUtilityButton(control, data))
         this.App.Window.Opt("+Disabled")
-        this.Dialog.Show("w560 h484")
+        this.Dialog.Show("w560 h498")
     }
 
     LaunchWorker(mode) {
@@ -127,16 +130,15 @@ class AppUpdater {
                 this.StopMarquee()
                 if !AppUpdater.IsNewer(latest, this.CurrentVersion) {
                     this.Close()
-                    MsgBox("You're up to date. Current version: " this.CurrentVersion,
-                        "Elodie Magix updates", "Iconi Owner" this.App.Window.Hwnd)
+                    this.ShowUpToDate()
                     return
                 }
-                this.Versions.Text := "Current version: " this.CurrentVersion "`nLatest available: " latest
+                this.LatestVersionLabel.Text := "Latest: " latest
                 notes := FileRead(this.Directory "\notes.txt", "UTF-8")
                 this.Notes.Value := notes != "" ? notes : "No release notes were provided."
                 installable := IniRead(path, "Update", "Installable", "0") = "1"
                 this.UpdateButton.Enabled := installable
-                this.ProgressText.Text := installable ? "Ready when you are. Restart manually after updating."
+                this.ProgressText.Text := installable ? "Restart the app after updating"
                     : FileRead(this.Directory "\asset-error.txt", "UTF-8")
                 SetTimer(this.PollCallback, 0)
                 return
@@ -174,7 +176,6 @@ class AppUpdater {
                     stream := FileOpen(this.Directory "\commit", "w")
                     stream.Close()
                     this.Installing := true
-                    this.LaterButton.Enabled := false
                 }
             }
             if !this.WorkerRunning() && state != "checked"
@@ -194,7 +195,6 @@ class AppUpdater {
             if !AppUpdater.IsNewer(this.LatestVersion, this.CurrentVersion)
                 throw Error("An older or identical version cannot be installed.")
             this.UpdateButton.Enabled := false
-            this.LaterButton.Text := "Cancel"
             FileDelete(this.Directory "\status.ini")
             this.LaunchWorker("Update")
             SetTimer(this.PollCallback, 150)
@@ -217,9 +217,55 @@ class AppUpdater {
         MsgBox(message, "Elodie Magix updates", "Icon! Owner" this.App.Window.Hwnd)
     }
 
+    ShowUpToDate() {
+        this.ShowUpdateResult(this.CurrentVersion, "You're up to date", "You have the latest Magix.",
+            "OK", ObjBindMethod(this, "CloseUpdateResult"))
+    }
+
     ShowUpdateSuccess() {
-        MsgBox("Update successful. Please restart the application", "Elodie Magix updates", "Iconi Owner" this.App.Window
-            .Hwnd)
+        this.ShowUpdateResult(this.LatestVersion, "Update successful", "Reopen Magix from its folder.",
+            "RESTART", ObjBindMethod(this, "RestartAfterUpdate"))
+    }
+
+    ShowUpdateResult(version, heading, hint, buttonText, onClick) {
+        this.ResultDialog := Gui("+Owner" this.App.Window.Hwnd " -MinimizeBox -MaximizeBox",
+            "Elodie Magix v " version)
+        this.ResultDialog.BackColor := "FFF8FB"
+        this.ResultDialog.SetFont("s17 cC25478", "Segoe Script")
+        this.ResultDialog.AddText("x24 y18 w432 h40 Center", heading)
+        this.ResultDialog.SetFont("s10 c8863B8", "Segoe UI")
+        this.ResultDialog.AddText("x24 y74 w432 h24 Center", hint)
+        this.ResultButton := this.ResultDialog.AddButton("x124 y122 w232 h44 Default", buttonText)
+        this.ResultButton.SetFont("s11 bold", "Segoe UI")
+        this.ResultButton.OnEvent("Click", onClick)
+        this.ResultDialog.OnEvent("Close", ObjBindMethod(this, "CloseUpdateResult"))
+        this.ResultDialog.OnEvent("Escape", ObjBindMethod(this, "CloseUpdateResult"))
+        this.ResultDraw := GuiCustomDraw(this.ResultDialog)
+        this.ResultDraw.Add(this.ResultButton, (button, data) => GuiTheme.DrawSaveButton(button, data, true))
+        this.App.Window.Opt("+Disabled")
+        this.ResultDialog.Show("w480 h190")
+        this.ResultButton.Focus()
+    }
+
+    CloseUpdateResult(*) {
+        if !this.HasOwnProp("ResultDialog")
+            return
+        this.ResultDraw.Destroy()
+        this.ResultDialog.Destroy()
+        this.DeleteProp("ResultDraw")
+        this.DeleteProp("ResultDialog")
+        this.DeleteProp("ResultButton")
+        this.App.Window.Opt("-Disabled")
+    }
+
+    RestartAfterUpdate(*) {
+        try Run(this.Quote(A_WinDir "\explorer.exe") " /select," this.Quote(A_ScriptFullPath))
+        catch as err {
+            MsgBox("Could not open the application folder. Please try again.`n`n" err.Message,
+                this.ResultDialog.Title, "Icon! Owner" this.ResultDialog.Hwnd)
+            return
+        }
+        ExitApp()
     }
 
     StopMarquee() {
@@ -263,8 +309,24 @@ class AppUpdater {
     }
 
     Shutdown() {
+        this.CloseUpdateResult()
+        if this.RestartPending
+            this.CleanImageAfterExit()
         if this.Busy && !this.Installing
             this.Close()
+    }
+
+    CleanImageAfterExit() {
+        ; The mapped old EXE cannot be deleted while this process is alive.
+        ; A short, detached cleanup waits for exit; it creates no script files.
+        directory := StrReplace(A_ScriptDir, "'", "''")
+        pattern := StrReplace(A_ScriptName, "'", "''") "~RF*.TMP"
+        command := "$p=Get-Process -Id " DllCall("GetCurrentProcessId", "UInt") " -ErrorAction SilentlyContinue; "
+        . "if($null -ne $p){try{if(-not $p.WaitForExit(30000)){exit}}finally{$p.Dispose()}}; "
+        . "Get-ChildItem -LiteralPath '" directory "' -Filter '" pattern "' -File -ErrorAction SilentlyContinue | "
+        . "ForEach-Object {Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue}"
+        try Run(this.Quote(A_WinDir "\System32\WindowsPowerShell\v1.0\powershell.exe")
+        . " -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command " this.Quote(command), A_ScriptDir, "Hide")
     }
 
     NewToken() {
