@@ -1,18 +1,18 @@
-# Elodie's magix
+# Elodie Magix
 
 Alt + ²: show/hide UI
 Alt + ESC: quit
 
 Default action shortcuts use the French AZERTY number row, without Shift:
 
-| Action | Shortcut |
-| --- | --- |
+| Action           | Shortcut  |
+| ---------------- | --------- |
 | Previous Desktop | `Alt + &` |
-| Next Desktop | `Alt + é` |
-| Switch Monitor | `Alt + "` |
-| Swap Monitors | `Alt + '` |
-| Pin Window | `Alt + (` |
-| Second Screen | `Alt + -` |
+| Next Desktop     | `Alt + é` |
+| Switch Monitor   | `Alt + "` |
+| Swap Monitors    | `Alt + '` |
+| Pin Window       | `Alt + (` |
+| Second Screen    | `Alt + -` |
 
 Saved shortcuts are preserved. Click **Reset**, then **Save** in settings to apply
 these defaults to an existing configuration. Reload the script or rebuild and
@@ -71,7 +71,7 @@ After compiling, close the application and run:
 
 This uses the existing code-signing certificate matching the committed public
 `mtoanp.cer` and the updater's SHA-256 certificate pin, and signs
-`app/Elodie's Magix.exe` with SHA-256. The non-exportable private key stays in
+`app/Elodie Magix.exe` with SHA-256. The non-exportable private key stays in
 `Cert:\CurrentUser\My` on this Windows account and PC. Signing fails if the pinned
 certificate or its private key is missing or expired; it never silently creates
 a different publisher certificate.
@@ -87,57 +87,42 @@ The **Check for updates** button in a compiled EXE queries the public GitHub
 release shows its version and notes, with **Update now**, **View release** and
 **Later** buttons. Development `.ahk` scripts cannot update themselves.
 
-**Update now** downloads in the background with progress and cancellation. The
-updater checks GitHub's SHA-256 asset digest, byte length, PE architecture,
-application identity, embedded version, and Windows Authenticode signature against
-the exact pinned publisher certificate. It only tolerates the specific Windows
-untrusted-root error for that self-signed certificate. It rejects modified files,
-other publishers, expired certificates, identical versions and downgrades.
-No certificates are added to Windows trust stores.
+**Update now** downloads the executable with progress and cancellation, verifies
+its SHA-256 digest, byte length, PE architecture, version and pinned publisher
+certificate, then saves the current settings. It replaces the existing EXE,
+cleans temporary download/worker files and shows:
 
-After verification, the app validates and saves the current settings (including
-pending edits) using the existing Save behavior. Invalid settings cancel the
-update. A temporary Windows PowerShell 5.1 worker waits for the app to exit,
-atomically replaces the EXE with a backup, then restarts it from the same path and
-working directory. The new app must acknowledge successful initialization within
-30 seconds and stay alive for two more seconds. Startup or installation failures
-restore and restart the original EXE. `config.ini` and Windows startup shortcuts
-stay in place. Successful updates remove their backup and temporary files;
-failures after shutdown retain diagnostic files and report any recovery path.
+> Update successful. Please restart the application
 
-The worker is embedded by Ahk2Exe using `FileInstall`; no permanent updater,
-PowerShell module, GitHub token or administrator elevation is needed. The portable
-directory and EXE must be writable and Windows PowerShell must be permitted by
-the machine's policy. Security products can also block PowerShell from starting a
-new executable; that failure restores and restarts the original application.
-A machine-wide named mutex prevents simultaneous workers
-for the same executable. Checking is always manual.
+The current instance keeps running. Close and reopen the app to use the new
+version. Update checks are disabled in that instance until it is restarted.
+The flow creates no backups or restart-marker files and performs no rollback or
+automatic launch. Windows releases the running process's old loaded image when
+that instance exits. Configuration files and Windows startup shortcuts stay in place.
 
-For each release:
+The temporary Windows PowerShell 5.1 worker is embedded by Ahk2Exe using
+`FileInstall`; the portable distribution remains a single EXE. The application
+folder must be writable. No administrator elevation or GitHub token is required.
+Signature verification pins the exact publisher certificate and permits only the
+specific untrusted-root error for that self-signed certificate. Invalid downloads,
+other publishers, identical versions and downgrades are rejected before replacement.
 
-1. Set `Version` in `metadata.ini`, compile, and run `sign.ps1`.
-2. Upload the signed EXE to a stable GitHub Release tagged with the matching
-   `vMAJOR.MINOR.PATCH`. Prefer the original filename `Elodie's Magix.exe`; if that
-   name is absent, only a release with a single EXE is selected. Architecture is
-   checked again before installation.
-3. Ensure the asset API supplies a `sha256:...` digest. Older assets without a
-   digest must be uploaded again. Missing/ambiguous assets disable **Update now**
-   while keeping release notes and **View release** available.
-
-The pinned certificate expires **26 November 2027** and the current signing process
-has no trusted timestamp. Plan a certificate transition while clients can still
-accept an update signed by this certificate; changing only the signing key or
-the public `.cer` file will make older clients reject new releases. Releases
-installed through this updater must retain its startup acknowledgment protocol.
+For each release, set `Version` in `metadata.ini`, compile and run `sign.ps1`.
+Upload the signed EXE with a matching `vMAJOR.MINOR.PATCH` tag. Prefer the original
+filename declared in `metadata.ini`; otherwise the release must contain one EXE.
+GitHub must supply a SHA-256 asset digest. Missing or ambiguous assets disable
+**Update now** while keeping the release notes and **View release** available.
+The pinned certificate expires on **26 November 2027**; plan its transition before
+expiry, since the signing process has no trusted timestamp.
 
 Run the isolated tests on Windows with AutoHotkey v2, Ahk2Exe and the pinned local
-signing key (temporary test EXEs are compiled and signed, then removed):
+signing key. Temporary test executables are compiled and signed, then removed:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\UpdateWorker.Tests.ps1
 ```
 
-The version-only tests need no signing key:
+Version-only tests do not need a signing key:
 
 ```powershell
 & 'C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe' /ErrorStdOut tests\AppUpdater.ahk

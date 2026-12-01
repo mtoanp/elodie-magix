@@ -252,90 +252,34 @@ function Save-ReleaseExecutable($Release, [string]$Path, [string]$Directory, $Pa
 }
 
 function Invoke-UpdateFileOperation([scriptblock]$Operation) {
-    # Antivirus/indexing can briefly hold a freshly downloaded or replaced EXE.
     for ($attempt = 0; ; $attempt++) {
         try { return & $Operation }
         catch {
-            $cause = $_.Exception.GetBaseException()
-            $retryable = $cause -is [IO.IOException] -or $cause -is [UnauthorizedAccessException] -or
-                ($cause -is [ComponentModel.Win32Exception] -and $cause.NativeErrorCode -in @(5, 32, 33, 1224))
-            if (-not $retryable -or $attempt -ge 19) { throw }
-            Start-Sleep -Milliseconds 500
+            $code = $_.Exception.GetBaseException().HResult -band 0xFFFF
+            if ($code -notin @(32, 33, 1224) -or $attempt -ge 9) { throw }
+            Start-Sleep -Milliseconds 200
         }
     }
 }
 
-function Start-UpdatedApplication([string]$Path, [string]$ReadyToken = '') {
-    $startInfo = [Diagnostics.ProcessStartInfo]::new()
-    $startInfo.FileName = $Path
-    $startInfo.WorkingDirectory = [IO.Path]::GetDirectoryName($Path)
-    $startInfo.UseShellExecute = $false
-    $startInfo.CreateNoWindow = $true
-    if ($ReadyToken) { $startInfo.Arguments = "--magix-update-ready=$ReadyToken" }
-    $process = Invoke-UpdateFileOperation { [Diagnostics.Process]::Start($startInfo) }
-    $null = $process.Handle
-    return $process
-}
-
-function Wait-ApplicationReady($Process, $ReadyEvent, [int]$TimeoutSeconds = 30) {
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
-        if ($Process.HasExited) { throw 'The updated application exited during startup.' }
-        if ($ReadyEvent.WaitOne(200)) {
-            if ($Process.WaitForExit(2000)) { throw 'The updated application exited after startup.' }
-            return
-        }
-    }
-    throw 'The updated application did not acknowledge a successful startup.'
-}
-
-function Install-VerifiedUpdate([string]$Directory, [string]$Target, [string]$Download,
-    $Release, [string]$CurrentVersion, [string]$OriginalHash, $Parent) {
-    # Wait on the original Process object, not a possibly reused PID.
-    if (-not $Parent.WaitForExit(30000)) { throw 'The application did not close. Nothing was installed.' }
-    $id = [guid]::NewGuid().ToString('N')
-    $staged = Join-Path ([IO.Path]::GetDirectoryName($Target)) ".magix-new-$id.exe"
-    $backup = Join-Path ([IO.Path]::GetDirectoryName($Target)) ".magix-backup-$id.exe"
-    $installed = $false
-    $newProcess = $null
-    $readyEvent = $null
+function Install-VerifiedUpdate([string]$Target, [string]$Download, $Release,
+    [string]$CurrentVersion, [string]$OriginalHash) {
+    $staged = Join-Path ([IO.Path]::GetDirectoryName($Target)) ('.magix-update-' + [guid]::NewGuid().ToString('N') + '.exe')
     try {
+        Assert-UpdateExecutable $Download $Release $Target $CurrentVersion
+        # Stage on the same volume so replacement is atomic, even when TEMP is
+        # on another drive. Never truncate or delete the current EXE first.
+        [IO.File]::Copy($Download, $staged, $false)
+        Assert-UpdateExecutable $staged $Release $Target $CurrentVersion
         if ((Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash -cne $OriginalHash) {
             throw 'The installed executable changed during the update. Nothing was installed.'
         }
-        Assert-UpdateExecutable $Download $Release $Target $CurrentVersion
-        [IO.File]::Copy($Download, $staged, $false)
-        Assert-UpdateExecutable $staged $Release $Target $CurrentVersion
-        $readyEvent = [Threading.EventWaitHandle]::new($false, 'AutoReset', "Local\ElodieMagix.Ready.$id")
-        # Same-volume atomic replacement preserves the old EXE as a backup.
-        # Do not require permission to merge optional ACL/metadata attributes.
-        Invoke-UpdateFileOperation { [IO.File]::Replace($staged, $Target, $backup, $true) }
-        $installed = $true
-        $newProcess = Start-UpdatedApplication $Target $id
-        Wait-ApplicationReady $newProcess $readyEvent
-    } catch {
-        $failure = $_.Exception.Message
-        if ($null -ne $newProcess -and -not $newProcess.HasExited) {
-            $newProcess.Kill()
-            if (-not $newProcess.WaitForExit(10000)) { throw "Cannot stop the failed update. Backup retained at $backup. $failure" }
-        }
-        if ($installed) {
-            try { Invoke-UpdateFileOperation { [IO.File]::Replace($backup, $Target, [NullString]::Value, $true) } }
-            catch { throw "Automatic restore failed. Your original executable is at $backup. $failure $($_.Exception.Message)" }
-        }
-        # Also restart the unchanged original if a permission/replacement check failed.
-        try {
-            $restored = Start-UpdatedApplication $Target
-            if ($restored.WaitForExit(2000)) { throw 'The original application also exited during startup.' }
-        } catch { throw "The original executable was preserved, but restart failed: $($_.Exception.Message) Initial error: $failure" }
-        throw "The original application was restored and restarted. $failure"
+        # No backup path: replace the old file while its loaded instance keeps
+        # running. The user manually restarts when ready to use the new version.
+        Invoke-UpdateFileOperation { [IO.File]::Replace($staged, $Target, [NullString]::Value, $true) }
     } finally {
-        if ($null -ne $readyEvent) { $readyEvent.Dispose() }
-        try { if ([IO.File]::Exists($staged)) { [IO.File]::Delete($staged) } }
-        catch { Write-Warning "Could not remove staging file: $staged" }
+        if ([IO.File]::Exists($staged)) { [IO.File]::Delete($staged) }
     }
-    # A cleanup failure must never roll back an already healthy application.
-    try { [IO.File]::Delete($backup) } catch { Write-Warning "Could not remove backup: $backup" }
 }
 
 function Remove-UpdateDirectory([string]$Directory) {
@@ -344,7 +288,6 @@ function Remove-UpdateDirectory([string]$Directory) {
         ((Get-Item -LiteralPath $resolved).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'Refusing to clean an unexpected update directory.'
     }
-    # The absolute, dedicated staging directory is checked before recursive deletion.
     Remove-Item -LiteralPath $resolved -Recurse -Force
 }
 
@@ -352,7 +295,6 @@ function Invoke-UpdateWorker {
     $mutex = $null
     $ownsMutex = $false
     $parent = $null
-    $success = $false
     try {
         $Directory = [IO.Path]::GetFullPath($Directory)
         $Target = [IO.Path]::GetFullPath($Target)
@@ -360,7 +302,7 @@ function Invoke-UpdateWorker {
             [IO.Path]::GetExtension($Target) -ine '.exe') { throw 'Invalid update paths.' }
         $parent = [Diagnostics.Process]::GetProcessById($OriginalPid)
         if ($parent.MainModule.FileName -ine $Target) { throw 'The original process is not the application being updated.' }
-        $null = $parent.Handle # Keep a process handle alive across PID reuse.
+        $null = $parent.Handle
         $targetInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($Target)
         if ((ConvertTo-AppVersion $targetInfo.ProductVersion) -ne (ConvertTo-AppVersion $CurrentVersion)) {
             throw 'The application version does not match its executable.'
@@ -379,7 +321,6 @@ function Invoke-UpdateWorker {
             return
         }
         $release = Get-Content -LiteralPath (Join-Path $Directory 'release.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-        # Revalidate cached metadata rather than trusting a mutable staging file.
         $release = Get-ReleaseMetadata ([pscustomobject]@{
             tag_name = $release.Tag; draft = $false; prerelease = $false
             body = $release.Notes; assets = @($release.Asset)
@@ -389,9 +330,6 @@ function Invoke-UpdateWorker {
             throw 'An older or identical version cannot be installed.'
         }
         if ((Get-Item -LiteralPath $Target).IsReadOnly) { throw 'The application EXE is read-only. Move it to a writable folder and try again.' }
-        $probe = Join-Path ([IO.Path]::GetDirectoryName($Target)) ('.magix-probe-' + [guid]::NewGuid().ToString('N'))
-        try { [IO.File]::WriteAllText($probe, ''); [IO.File]::Delete($probe) }
-        catch { throw 'The application directory is not writable. Move the portable application to a writable folder and try again.' }
         $originalHash = (Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash
         $download = Join-Path $Directory 'download.exe'
         Write-UpdateStatus $Directory 'downloading' @{Percent = 0}
@@ -399,29 +337,32 @@ function Invoke-UpdateWorker {
         Write-UpdateStatus $Directory 'verifying'
         Assert-UpdateExecutable $download $release $Target $CurrentVersion
         Assert-UpdateActive $Directory $parent
-        Write-UpdateStatus $Directory 'ready'
+        Write-UpdateStatus $Directory 'ready' @{Version = $release.Version}
         $deadline = (Get-Date).AddMinutes(2)
         while (-not [IO.File]::Exists((Join-Path $Directory 'commit'))) {
             Assert-UpdateActive $Directory $parent
             if ((Get-Date) -gt $deadline) { throw 'Timed out waiting for the application to save its settings.' }
             Start-Sleep -Milliseconds 100
         }
-        Install-VerifiedUpdate $Directory $Target $download $release $CurrentVersion $originalHash $parent
-        $success = $true
+        Write-UpdateStatus $Directory 'installing'
+        Install-VerifiedUpdate $Target $download $release $CurrentVersion $originalHash
+        # Only the small result remains for the GUI to consume. No downloaded
+        # executable, backup or restart marker remains after success.
+        [IO.File]::Delete($download)
+        [IO.File]::Delete((Join-Path $Directory 'release.json'))
+        Write-UpdateStatus $Directory 'complete'
     } catch {
-        $message = $_.Exception.Message
-        [IO.File]::WriteAllText((Join-Path $Directory 'error.txt'), $message, [Text.Encoding]::UTF8)
+        [IO.File]::WriteAllText((Join-Path $Directory 'error.txt'), $_.Exception.Message, [Text.Encoding]::UTF8)
         Write-UpdateStatus $Directory 'error'
-        if ($null -ne $parent -and $parent.HasExited) {
-            Add-Type -AssemblyName System.Windows.Forms
-            $null = [Windows.Forms.MessageBox]::Show("$message`r`n`r`nDetails: $Directory", "Elodie's Magix update", 'OK', 'Error')
-        }
     } finally {
         if ($ownsMutex) { $mutex.ReleaseMutex() }
         if ($null -ne $mutex) { $mutex.Dispose() }
-        if ($null -ne $parent) { $parent.Dispose() }
+        if ($null -ne $parent) {
+            $exited = $parent.HasExited
+            $parent.Dispose()
+            if ($exited -and [IO.Directory]::Exists($Directory)) { Remove-UpdateDirectory $Directory }
+        }
     }
-    if ($success) { Remove-UpdateDirectory $Directory }
 }
 
 # Dot-sourcing defines functions for the signing tool and isolated tests only.

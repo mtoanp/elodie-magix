@@ -5,7 +5,7 @@
 ; These directives also apply when compiling with AHK++.
 ; Read metadata.ini and its defaults at compile time.
 ;@Ahk2Exe-Obey U_Metadata, #Include %A_ScriptDir%\lib\BuildMetadata.ahk`nLoadCompilerMetadata(), 9
-;@Ahk2Exe-ExeName %A_ScriptDir%\app\Elodie's Magix.exe
+;@Ahk2Exe-ExeName %A_ScriptDir%\app\Elodie Magix.exe
 ;@Ahk2Exe-SetMainIcon %U_Metadata%
 ;@Ahk2Exe-SetName %U_Metadata1%
 ;@Ahk2Exe-SetDescription %U_Metadata2%
@@ -88,12 +88,10 @@ class HotkApp {
         for message in this.MouseMessages
             OnMessage(message, this.FieldClickCallback)
         OnExit(ObjBindMethod(this, "OnExit"))
-        if this.LoadConfiguration()
-            AppUpdater.AcknowledgeStartup()
+        this.LoadConfiguration()
     }
 
     LoadConfiguration() {
-        loaded := true
         try {
             this.ShowOnStart := this.Store.LoadShowOnStart()
             this.Pending := this.Store.Load()
@@ -112,7 +110,6 @@ class HotkApp {
             this.SavedMonitorDirection := this.MonitorDirection
             this.SetStatus("")
         } catch as err {
-            loaded := false
             this.SetStatus("Settings error", true, err.Message)
             this.Show()
         }
@@ -121,13 +118,12 @@ class HotkApp {
         this.RefreshShowOnStartButton()
         if this.ShowOnStart && !this.Visible
             this.Show()
-        return loaded
     }
 
     BuildGui() {
         global AppVersion
         this.Window := Gui("-MaximizeBox -MinimizeBox",
-            GetAppMetadataValue("Name", "Elodie's Magix", "ProductName"))
+            GetAppMetadataValue("Name", "Elodie Magix", "ProductName"))
         this.Window.BackColor := "FFF8FB"
         this.Window.SetFont("s18 cC25478", "Segoe Script")
         heading := this.Window.AddText("x24 y20 h44",

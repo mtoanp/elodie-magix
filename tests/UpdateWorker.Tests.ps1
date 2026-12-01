@@ -3,9 +3,9 @@
 param(
     [string]$AutoHotkey = 'C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe',
     [string]$Compiler = 'C:\Program Files\AutoHotkey\Compiler\Ahk2Exe.exe',
-    [switch]$KeepWork
+    [switch]$KeepWork,
+    [string]$TestPattern = '.*'
 )
-
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
@@ -15,36 +15,41 @@ $script:Failed = [Collections.Generic.List[string]]::new()
 $script:UnicodeNotes = [string][char]0x65E5 + [char]0x672C + [char]0x8A9E
 $work = Join-Path $PSScriptRoot ('.work-' + [guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($work) | Out-Null
-
 function Assert([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw $Message }
 }
 function Test([string]$Name, [scriptblock]$Body) {
-    try {
-        & $Body
-        $script:Passed++
-        Write-Output "PASS: $Name"
-    } catch {
-        $script:Failed.Add($Name)
-        Write-Warning "FAIL: $Name - $($_.Exception.Message)"
-    }
+    if ($Name -notmatch $TestPattern) { return }
+    try { & $Body; $script:Passed++; Write-Output "PASS: $Name" }
+    catch { $script:Failed.Add($Name); Write-Warning "FAIL: $Name - $($_.Exception.Message)" }
 }
 function Expect-Failure([scriptblock]$Body, [string]$Pattern) {
     $message = ''
     try { & $Body } catch { $message = $_.Exception.Message }
-    Assert ($message -match $Pattern) "Expected failure matching '$Pattern', got '$message'"
+    Assert ($message -match $Pattern) "Expected '$Pattern', got '$message'"
 }
 function New-Release([string]$Executable, [string]$Version = '1.2.2') {
-    $asset = [pscustomobject]@{
-        name = "Elodie's Magix.exe"; size = (Get-Item -LiteralPath $Executable).Length
-        digest = 'sha256:' + (Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash.ToLowerInvariant()
-        state = 'uploaded'
-        browser_download_url = "https://github.com/mtoanp/elodie-magix/releases/download/v$Version/Elodie%27s%20Magix.exe"
-    }
     return [pscustomobject]@{
         tag_name = "v$Version"; draft = $false; prerelease = $false
-        body = "First line`nUnicode: $script:UnicodeNotes`n## Changes"; assets = @($asset)
+        body = "Unicode: $script:UnicodeNotes"
+        assets = @([pscustomobject]@{
+            name = 'Magix fixture.exe'; state = 'uploaded'
+            size = (Get-Item -LiteralPath $Executable).Length
+            digest = 'sha256:' + (Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash.ToLowerInvariant()
+            browser_download_url = "https://github.com/mtoanp/elodie-magix/releases/download/v$Version/Magix%20fixture.exe"
+        })
     }
+}
+function Start-Fixture([string]$Path, [string]$Arguments = '') {
+    $info = [Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = $Path
+    $info.WorkingDirectory = [IO.Path]::GetDirectoryName($Path)
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.Arguments = $Arguments
+    $process = [Diagnostics.Process]::Start($info)
+    $null = $process.Handle
+    return $process
 }
 function Stop-Fixture([string]$Path) {
     foreach ($process in @(Get-Process | Where-Object { try { $_.Path -ieq $Path } catch { $false } })) {
@@ -52,33 +57,32 @@ function Stop-Fixture([string]$Path) {
         $process.Dispose()
     }
 }
-function New-Scenario([string]$Name, [string]$Behavior = 'success') {
+function New-Scenario([string]$Name) {
     $directory = Join-Path $work $Name
     [IO.Directory]::CreateDirectory($directory) | Out-Null
-    $target = Join-Path $directory "Renamed portable app's [test].exe"
+    $target = Join-Path $directory "Portable app's [test].exe"
     [IO.File]::Copy($oldExe, $target)
-    [IO.File]::WriteAllText((Join-Path $directory 'behavior.txt'), $Behavior)
-    [IO.File]::WriteAllText((Join-Path $directory 'config.ini'), "[Custom]`r`nPreserve=all settings`r`n")
-    $parent = Start-UpdatedApplication $target
-    Assert (-not $parent.WaitForExit(300)) 'Fixture did not start.'
-    $parent.Kill()
-    $null = $parent.WaitForExit(5000)
+    [IO.File]::WriteAllText((Join-Path $directory 'config.ini'), '[Custom] Preserve=all settings')
+    $parent = Start-Fixture $target
+    Assert (-not $parent.WaitForExit(200)) 'Fixture did not start.'
     return [pscustomobject]@{Directory = $directory; Target = $target; Parent = $parent}
 }
-
+function Stop-Scenario($Scenario) {
+    if (-not $Scenario.Parent.HasExited) { $Scenario.Parent.Kill(); $null = $Scenario.Parent.WaitForExit(5000) }
+    $Scenario.Parent.Dispose()
+    Stop-Fixture $Scenario.Target
+}
 try {
     $ahkTest = Start-Process -FilePath $AutoHotkey -ArgumentList @('/ErrorStdOut', ('"' + (Join-Path $PSScriptRoot 'AppUpdater.ahk') + '"')) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $work 'ahk.out') -RedirectStandardError (Join-Path $work 'ahk.err')
     $null = $ahkTest.Handle
-    Assert ($ahkTest.WaitForExit(10000)) 'AutoHotkey version tests timed out.'
+    Assert ($ahkTest.WaitForExit(10000)) 'AHK version tests timed out.'
     Get-Content -LiteralPath (Join-Path $work 'ahk.out')
-    Assert ($ahkTest.ExitCode -eq 0) ('AutoHotkey version tests failed: ' + [IO.File]::ReadAllText((Join-Path $work 'ahk.err')))
+    Assert ($ahkTest.ExitCode -eq 0) ('AHK version tests failed: ' + [IO.File]::ReadAllText((Join-Path $work 'ahk.err')))
     $certificate = Get-ChildItem 'Cert:\CurrentUser\My' -CodeSigningCert |
-        Where-Object { (Get-BytesHash $_.RawData) -ceq $script:PublisherCertificateHash -and $_.HasPrivateKey } |
-        Select-Object -First 1
-    Assert ($null -ne $certificate) 'The pinned signing key is needed to generate isolated signed test fixtures.'
+        Where-Object { (Get-BytesHash $_.RawData) -ceq $script:PublisherCertificateHash -and $_.HasPrivateKey } | Select-Object -First 1
+    Assert ($null -ne $certificate) 'The pinned signing key is needed for signed test fixtures.'
     [IO.Directory]::CreateDirectory((Join-Path $work 'lib')) | Out-Null
     [IO.File]::Copy((Join-Path $project 'lib\UpdateWorker.ps1'), (Join-Path $work 'lib\UpdateWorker.ps1'))
-
     foreach ($version in @('1.2.1', '1.2.2')) {
         $source = Join-Path $work "fixture-$version.ahk"
         $exe = Join-Path $work "fixture-$version.exe"
@@ -86,11 +90,13 @@ try {
 #Requires AutoHotkey v2.0
 #SingleInstance Off
 ;@Ahk2Exe-SetVersion __VERSION__
-;@Ahk2Exe-SetName Elodie's Magix
-;@Ahk2Exe-SetOrigFilename Elodie's Magix.exe
+;@Ahk2Exe-SetName Magix fixture
+;@Ahk2Exe-SetOrigFilename Magix fixture.exe
 #Include __PROJECT__\lib\BuildMetadata.ahk
 #Include __PROJECT__\lib\GuiTheme.ahk
 #Include __PROJECT__\lib\AppUpdater.ahk
+testHost := FixtureApp()
+testUpdater := AppUpdater(testHost)
 Persistent(true)
 for arg in A_Args {
     if arg = "--test-updater-ui" {
@@ -98,7 +104,7 @@ for arg in A_Args {
         updater := AppUpdater(app)
         updater.Check()
         SetTimer(updater.PollCallback, 0)
-        if !FileExist(updater.Directory "\worker.ps1") || !ProcessExist(updater.WorkerPid)
+        if !FileExist(updater.Directory "\worker.ps1") || !updater.WorkerRunning()
             ExitApp(2)
         directory := updater.Directory
         updater.Close()
@@ -107,28 +113,67 @@ for arg in A_Args {
         app.Window.Destroy()
         ExitApp(0)
     }
-    if InStr(arg, "--magix-update-ready=") {
-        behavior := FileRead(A_ScriptDir "\behavior.txt")
-        if behavior = "crash"
-            ExitApp(1)
-        if behavior != "hang"
-            AppUpdater.AcknowledgeStartup()
+    if arg = "--test-completion-ui" {
+        app := FixtureApp()
+        updater := FixtureUpdater(app)
+        updater.Directory := A_Temp "\ElodieMagix-update-" updater.NewToken()
+        DirCreate(updater.Directory)
+        updater.OpenDialog()
+        updater.Busy := true
+        updater.Phase := "Update"
+        updater.WorkerStarted := A_TickCount
+        updater.LatestVersion := "1.2.2"
+        directory := updater.Directory
+        status := directory "\status.ini"
+        IniWrite("1.2.2", status, "Update", "Version")
+        IniWrite("ready", status, "Update", "State")
+        updater.Poll()
+        if !updater.Installing || !FileExist(directory "\commit") || app.Saved != 1
+            ExitApp(4)
+        updater.Poll()
+        if app.Saved != 1
+            ExitApp(5)
+        IniWrite("complete", status, "Update", "State")
+        updater.Running := false
+        updater.Poll()
+        if !updater.Notified || updater.Busy || !updater.RestartPending || app.CheckUpdatesButton.Enabled || DirExist(directory)
+            ExitApp(6)
+        FileAppend("passed", A_ScriptDir "\completion-ui.txt")
+        app.Window.Destroy()
+        ExitApp(0)
     }
-    if InStr(arg, "--exit-after=")
-        SetTimer((*) => ExitApp(), -Integer(SubStr(arg, 14)))
+    if arg = "--report-version"
+        FileAppend(GetAppVersion(), A_ScriptDir "\running-version.txt")
 }
 class FixtureApp {
     __New() {
         this.Window := Gui()
         this.CheckUpdatesButton := this.Window.AddButton(, "Check for updates")
+        this.Saved := 0
     }
     SetStatus(*) {
     }
+    Apply(*) {
+        this.Saved++
+        return true
+    }
+}
+class FixtureUpdater extends AppUpdater {
+    __New(app) {
+        super.__New(app)
+        this.Running := true
+        this.Notified := false
+    }
+    WorkerRunning() {
+        return this.Running
+    }
+    ShowUpdateSuccess() {
+        this.Notified := true
+    }
 }
 '@
-        $code = $code.Replace('__VERSION__', $version).Replace('__PROJECT__', $project)
-        [IO.File]::WriteAllText($source, $code, [Text.Encoding]::UTF8)
-        $compile = Start-Process -FilePath $Compiler -ArgumentList @('/in', "`"$source`"", '/out', "`"$exe`"", '/base', "`"$AutoHotkey`"", '/silent') -PassThru -WindowStyle Hidden
+        [IO.File]::WriteAllText($source, $code.Replace('__VERSION__', $version).Replace('__PROJECT__', $project), [Text.Encoding]::UTF8)
+        $compile = Start-Process -FilePath $Compiler -ArgumentList @('/in', ('"' + $source + '"'), '/out', ('"' + $exe + '"'), '/base', ('"' + $AutoHotkey + '"'), '/silent') -PassThru -WindowStyle Hidden
         $null = $compile.Handle
         Assert ($compile.WaitForExit(30000)) 'Fixture compilation timed out.'
         Assert ($compile.ExitCode -eq 0 -and [IO.File]::Exists($exe)) 'Fixture compilation failed.'
@@ -139,8 +184,7 @@ class FixtureApp {
     $oldExe = Join-Path $work 'fixture-1.2.1.exe'
     $newExe = Join-Path $work 'fixture-1.2.2.exe'
     $oldHash = (Get-FileHash -LiteralPath $oldExe -Algorithm SHA256).Hash
-    $release = Get-ReleaseMetadata (New-Release $newExe) "Elodie's Magix.exe"
-
+    $release = Get-ReleaseMetadata (New-Release $newExe) 'Magix fixture.exe'
     Test 'stable release, Unicode notes, original filename, SHA-256 metadata' {
         Assert ($release.Version -eq '1.2.2' -and -not $release.AssetError -and $release.Notes.Contains($script:UnicodeNotes)) 'Valid metadata rejected.'
     }
@@ -258,64 +302,83 @@ class FixtureApp {
         $wrongVersion = Get-ReleaseMetadata (New-Release $newExe '1.2.3') ''
         Expect-Failure { Assert-UpdateExecutable $newExe $wrongVersion $oldExe '1.2.1' } 'does not match the release'
     }
-    Test 'real replacement, readiness event, original path restart and settings preservation' {
-        $scenario = New-Scenario 'success'
+
+    Test 'compiled completion flow saves settings once, stays running and cleans staging' {
+        $process = Start-Fixture $oldExe '--test-completion-ui'
         try {
-            Install-VerifiedUpdate $scenario.Directory $scenario.Target $newExe $release '1.2.1' $oldHash $scenario.Parent
-            Assert ((Get-FileHash -LiteralPath $scenario.Target).Hash -eq (Get-FileHash -LiteralPath $newExe).Hash) 'EXE not updated.'
+            Assert ($process.WaitForExit(10000)) 'Completion UI timed out.'
+            Assert ($process.ExitCode -eq 0 -and [IO.File]::Exists((Join-Path $work 'completion-ui.txt'))) 'Completion flow stopped the instance or failed to clean staging.'
+        } finally { Stop-Fixture $oldExe; $process.Dispose() }
+    }
+    Test 'live replacement keeps the current instance and settings, without backup or restart marker' {
+        $scenario = New-Scenario 'live'
+        try {
+            Install-VerifiedUpdate $scenario.Target $newExe $release '1.2.1' $oldHash
+            Assert (-not $scenario.Parent.HasExited) 'Replacement stopped the original instance.'
+            Assert ((Get-FileHash -LiteralPath $scenario.Target).Hash -ceq (Get-FileHash -LiteralPath $newExe).Hash) 'New EXE was not installed.'
             Assert ([IO.File]::ReadAllText((Join-Path $scenario.Directory 'config.ini')) -match 'Preserve=all settings') 'Settings changed.'
-            Assert (@(Get-ChildItem -LiteralPath $scenario.Directory -Filter '.magix-*.exe').Count -eq 0) 'Successful update left staging/backup files.'
-        } finally { Stop-Fixture $scenario.Target; $scenario.Parent.Dispose() }
+            Assert (@(Get-ChildItem -LiteralPath $scenario.Directory -File | Where-Object Name -Match 'backup|restore|update\.ini|^\.magix-update-').Count -eq 0) 'Replacement left updater artifacts.'
+        } finally { Stop-Scenario $scenario }
     }
-    Test 'startup crash restores original bytes and restarts the backup' {
-        $scenario = New-Scenario 'crash' 'crash'
+    Test 'manual restart runs the new version and leaves only the EXE and settings' {
+        $scenario = New-Scenario 'manual-restart'
+        $manual = $null
         try {
-            Expect-Failure { Install-VerifiedUpdate $scenario.Directory $scenario.Target $newExe $release '1.2.1' $oldHash $scenario.Parent } 'restored and restarted'
-            Assert ((Get-FileHash -LiteralPath $scenario.Target).Hash -eq $oldHash) 'Backup was not restored.'
-            Assert (@(Get-Process | Where-Object { try { $_.Path -ieq $scenario.Target } catch { $false } }).Count -eq 1) 'Restored application is not running.'
-        } finally { Stop-Fixture $scenario.Target; $scenario.Parent.Dispose() }
+            Install-VerifiedUpdate $scenario.Target $newExe $release '1.2.1' $oldHash
+            $scenario.Parent.Kill(); $null = $scenario.Parent.WaitForExit(5000); $scenario.Parent.Dispose()
+            $manual = Start-Fixture $scenario.Target '--report-version'
+            Assert (-not $manual.WaitForExit(500)) 'Manual restart failed.'
+            $reported = Join-Path $scenario.Directory 'running-version.txt'
+            Assert ([IO.File]::ReadAllText($reported) -eq '1.2.2') 'Manual restart loaded the wrong version.'
+            [IO.File]::Delete($reported)
+            Assert (@(Get-ChildItem -LiteralPath $scenario.Directory -File).Count -eq 2) 'Files remained after manual restart.'
+        } finally {
+            if ($null -ne $manual) { if (-not $manual.HasExited) { $manual.Kill(); $null = $manual.WaitForExit(5000) }; $manual.Dispose() }
+            Stop-Fixture $scenario.Target
+        }
     }
-    Test 'startup without readiness acknowledgment times out and rolls back' {
-        $scenario = New-Scenario 'hang' 'hang'
+    Test 'invalid downloads leave the original EXE and process untouched' {
+        $scenario = New-Scenario 'bad-download'
+        $bad = Join-Path $work 'bad-download.exe'
+        [IO.File]::WriteAllText($bad, 'incomplete')
         try {
-            Expect-Failure { Install-VerifiedUpdate $scenario.Directory $scenario.Target $newExe $release '1.2.1' $oldHash $scenario.Parent } 'restored and restarted.*acknowledge'
-            Assert ((Get-FileHash -LiteralPath $scenario.Target).Hash -eq $oldHash) 'Timed-out startup was not rolled back.'
-        } finally { Stop-Fixture $scenario.Target; $scenario.Parent.Dispose() }
+            Expect-Failure { Install-VerifiedUpdate $scenario.Target $bad $release '1.2.1' $oldHash } 'incomplete'
+            Assert ((Get-FileHash -LiteralPath $scenario.Target).Hash -ceq $oldHash -and -not $scenario.Parent.HasExited) 'Invalid download altered the original.'
+            Assert (@(Get-ChildItem -LiteralPath $scenario.Directory -File).Count -eq 2) 'Validation left artifacts.'
+        } finally { Stop-Scenario $scenario }
     }
-    Test 'replacement sharing violation preserves original and restarts it' {
+    Test 'sharing violations preserve the old file and clean the staged EXE' {
         $scenario = New-Scenario 'locked'
-        $locked = [IO.File]::Open($scenario.Target, 'Open', 'Read', 'Read')
+        $lock = [IO.File]::Open($scenario.Target, 'Open', 'Read', 'Read')
         try {
-            Expect-Failure { Install-VerifiedUpdate $scenario.Directory $scenario.Target $newExe $release '1.2.1' $oldHash $scenario.Parent } 'restored and restarted'
-            Assert ((Get-FileHash -LiteralPath $scenario.Target).Hash -eq $oldHash) 'Locked target was modified.'
-        } finally { $locked.Dispose(); Stop-Fixture $scenario.Target; $scenario.Parent.Dispose() }
+            Expect-Failure { Install-VerifiedUpdate $scenario.Target $newExe $release '1.2.1' $oldHash } '.'
+            Assert ((Get-FileHash -LiteralPath $scenario.Target).Hash -ceq $oldHash -and -not $scenario.Parent.HasExited) 'Locked target was altered.'
+            Assert (@(Get-ChildItem -LiteralPath $scenario.Directory -File).Count -eq 2) 'Failed replacement left artifacts.'
+        } finally { $lock.Dispose(); Stop-Scenario $scenario }
     }
     Test 'target changed during download is preserved' {
         $scenario = New-Scenario 'changed'
         try {
-            Expect-Failure { Install-VerifiedUpdate $scenario.Directory $scenario.Target $newExe $release '1.2.1' ('0' * 64) $scenario.Parent } 'changed during the update'
-            Assert ((Get-FileHash -LiteralPath $scenario.Target).Hash -eq $oldHash) 'Changed target was replaced.'
-        } finally { Stop-Fixture $scenario.Target; $scenario.Parent.Dispose() }
+            Expect-Failure { Install-VerifiedUpdate $scenario.Target $newExe $release '1.2.1' ('0' * 64) } 'changed during the update'
+            Assert ((Get-FileHash -LiteralPath $scenario.Target).Hash -ceq $oldHash -and -not $scenario.Parent.HasExited) 'Changed target was replaced.'
+        } finally { Stop-Scenario $scenario }
     }
     Test 'another worker is rejected by the machine-wide mutex' {
         $stage = Join-Path $work ('ElodieMagix-update-' + [guid]::NewGuid().ToString('N'))
         [IO.Directory]::CreateDirectory($stage) | Out-Null
         $workerPath = Join-Path $stage 'worker.ps1'
         [IO.File]::Copy((Join-Path $project 'lib\UpdateWorker.ps1'), $workerPath)
-        $target = Join-Path $work 'concurrent.exe'
-        [IO.File]::Copy($oldExe, $target)
-        $parent = Start-UpdatedApplication $target
-        $null = $parent.Handle
-        $mutexName = 'Global\ElodieMagix.Update.' + (Get-BytesHash ([Text.Encoding]::UTF8.GetBytes($target.ToLowerInvariant())))
+        $scenario = New-Scenario 'concurrent'
+        $mutexName = 'Global\ElodieMagix.Update.' + (Get-BytesHash ([Text.Encoding]::UTF8.GetBytes($scenario.Target.ToLowerInvariant())))
         $mutex = [Threading.Mutex]::new($true, $mutexName)
         try {
-            $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $workerPath + '" -Mode Check -Directory "' + $stage + '" -Target "' + $target + '" -CurrentVersion 1.2.1 -OriginalPid ' + $parent.Id
+            $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $workerPath + '" -Mode Check -Directory "' + $stage + '" -Target "' + $scenario.Target + '" -CurrentVersion 1.2.1 -OriginalPid ' + $scenario.Parent.Id
             $worker = Start-Process -FilePath "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $arguments -PassThru -WindowStyle Hidden
             Assert ($worker.WaitForExit(10000)) 'Concurrent worker did not exit.'
             Assert ([IO.File]::ReadAllText((Join-Path $stage 'error.txt')) -match 'Another update is already running') 'Concurrent worker was not rejected.'
-        } finally { $mutex.ReleaseMutex(); $mutex.Dispose(); Stop-Fixture $target; $parent.Dispose() }
+        } finally { $mutex.ReleaseMutex(); $mutex.Dispose(); Stop-Scenario $scenario }
     }
-    Test 'full application compiles with embedded worker and acknowledges initialized startup' {
+    Test 'full application compiles, signs and starts using embedded version metadata' {
         $sourceRoot = Join-Path $work 'full-build'
         [IO.Directory]::CreateDirectory($sourceRoot) | Out-Null
         foreach ($name in @('main.ahk', 'metadata.ini', 'mtoanp.cer', 'sign.ps1')) {
@@ -325,31 +388,28 @@ class FixtureApp {
             Copy-Item -LiteralPath (Join-Path $project $name) -Destination (Join-Path $sourceRoot $name) -Recurse
         }
         $fullSource = Join-Path $sourceRoot 'main.ahk'
-        $fullExe = Join-Path $sourceRoot "app\Elodie's Magix.exe"
-        $compile = Start-Process -FilePath $Compiler -ArgumentList @('/in', "`"$fullSource`"", '/base', "`"$AutoHotkey`"", '/silent') -PassThru -WindowStyle Hidden
+        $compile = Start-Process -FilePath $Compiler -ArgumentList @('/in', ('"' + $fullSource + '"'), '/base', ('"' + $AutoHotkey + '"'), '/silent') -PassThru -WindowStyle Hidden
         $null = $compile.Handle
         Assert ($compile.WaitForExit(30000)) 'Full application compilation timed out.'
-        Assert ($compile.ExitCode -eq 0 -and [IO.File]::Exists($fullExe)) 'Full application compilation failed.'
+        Assert ($compile.ExitCode -eq 0) 'Full application compilation failed.'
+        $fullExe = (Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'app') -Filter '*.exe' | Select-Object -First 1).FullName
         & (Join-Path $sourceRoot 'sign.ps1') -ExePath $fullExe | Out-Null
         Assert-PublisherSignature $fullExe
-        $config = "[Interface]`r`nShowOnStart=0`r`n[Enabled]`r`n"
-        foreach ($action in @('NextDesktop', 'PreviousDesktop', 'NextMonitor', 'SwapMonitors', 'ToggleAllDesktops', 'ToggleSecondScreen')) { $config += "$action=0`r`n" }
+        $config = '[Interface]' + [Environment]::NewLine + 'ShowOnStart=0' + [Environment]::NewLine + '[Enabled]' + [Environment]::NewLine
+        foreach ($action in @('NextDesktop', 'PreviousDesktop', 'NextMonitor', 'SwapMonitors', 'ToggleAllDesktops', 'ToggleSecondScreen')) { $config += "$action=0" + [Environment]::NewLine }
         [IO.File]::WriteAllText((Join-Path $sourceRoot 'app\config.ini'), $config)
-        $token = [guid]::NewGuid().ToString('N')
-        $ready = [Threading.EventWaitHandle]::new($false, 'AutoReset', "Local\ElodieMagix.Ready.$token")
+        $process = Start-Fixture $fullExe
         try {
-            $process = Start-UpdatedApplication $fullExe $token
-            Wait-ApplicationReady $process $ready
-            $expectedVersion = [regex]::Match([IO.File]::ReadAllText((Join-Path $project 'metadata.ini')), '(?m)^Version\s*=\s*(\S+)').Groups[1].Value
-            Assert ([Diagnostics.FileVersionInfo]::GetVersionInfo($fullExe).ProductVersion -eq $expectedVersion) 'Production metadata version was not reused.'
-        } finally { Stop-Fixture $fullExe; $ready.Dispose() }
+            Assert (-not $process.WaitForExit(1000)) 'Compiled application failed during startup.'
+            $expectedVersion = [regex]::Match([IO.File]::ReadAllText((Join-Path $sourceRoot 'metadata.ini')), '(?m)^Version\s*=\s*(\S+)').Groups[1].Value
+            Assert ([Diagnostics.FileVersionInfo]::GetVersionInfo($fullExe).ProductVersion -eq $expectedVersion) 'Version metadata was not reused.'
+        } finally { Stop-Fixture $fullExe; $process.Dispose() }
     }
-    Test 'status files atomically preserve Unicode and progress' {
+    Test 'status files atomically publish progress and completion' {
         Write-UpdateStatus $work 'downloading' @{Percent = 42}
-        $status = [IO.File]::ReadAllText((Join-Path $work 'status.ini'))
-        Assert ($status -match 'State=downloading' -and $status -match 'Percent=42') 'Progress status missing.'
-        Write-UpdateStatus $work 'ready'
-        Assert ([IO.File]::ReadAllText((Join-Path $work 'status.ini')) -match 'State=ready') 'Atomic status replacement failed.'
+        Assert ([IO.File]::ReadAllText((Join-Path $work 'status.ini')) -match 'Percent=42') 'Progress was not reported.'
+        Write-UpdateStatus $work 'complete'
+        Assert ([IO.File]::ReadAllText((Join-Path $work 'status.ini')) -match 'State=complete') 'Completion was not reported.'
     }
     Test 'cleanup accepts only a dedicated staging directory' {
         Expect-Failure { Remove-UpdateDirectory $work } 'unexpected update directory'
@@ -365,7 +425,6 @@ class FixtureApp {
     foreach ($process in @(Get-Process | Where-Object { try { $_.Path -like "$work\*" } catch { $false } })) {
         if (-not $process.HasExited) { $process.Kill(); $null = $process.WaitForExit(5000) }
     }
-    # Resolve and verify the absolute test directory before recursive removal.
     $resolvedWork = [IO.Path]::GetFullPath($work)
     if (-not $KeepWork -and [IO.Path]::GetDirectoryName($resolvedWork) -ieq $PSScriptRoot -and
         [IO.Path]::GetFileName($resolvedWork) -match '^\.work-[a-f0-9]{32}$') {

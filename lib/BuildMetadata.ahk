@@ -7,7 +7,7 @@ ReadBuildMetadata(iniPath) {
         return metadata
 
     inMetadataSection := false
-    Loop Parse FileRead(iniPath, "UTF-8"), "`n", "`r" {
+    loop parse FileRead(iniPath, "UTF-8"), "`n", "`r" {
         line := Trim(A_LoopField)
         if SubStr(line, 1, 1) = "["
             inMetadataSection := line = "[Metadata]"
@@ -37,8 +37,8 @@ GetAppMetadataValue(key, fallback, resourceKey := "") {
     if size {
         info := Buffer(size)
         if DllCall("version\GetFileVersionInfoW", "Str", A_ScriptFullPath, "UInt", 0, "UInt", size, "Ptr", info)
-            && DllCall("version\VerQueryValueW", "Ptr", info, "Str", "\StringFileInfo\040904b0\" resourceKey,
-                "Ptr*", &value := 0, "UInt*", &length := 0) && length > 1
+        && DllCall("version\VerQueryValueW", "Ptr", info, "Str", "\StringFileInfo\040904b0\" resourceKey,
+            "Ptr*", &value := 0, "UInt*", &length := 0) && length > 1
             return StrGet(value, length - 1, "UTF-16")
     }
     return fallback
@@ -58,12 +58,12 @@ LoadCompilerMetadata() {
         icon := projectDir "\" icon
 
     U_Metadata := EscapeDirectiveValue(icon)
-    U_Metadata1 := EscapeDirectiveValue(metadata.Get("Name", "Elodie's Magix"))
+    U_Metadata1 := EscapeDirectiveValue(metadata.Get("Name", "Elodie Magix"))
     U_Metadata2 := EscapeDirectiveValue(metadata.Get("Description", "Virtual Desktop & monitor outils"))
     U_Metadata3 := EscapeDirectiveValue(metadata.Get("Company", "mtoanp"))
     U_Metadata4 := EscapeDirectiveValue(metadata.Get("Author", "mtoanp"))
     U_Metadata5 := EscapeDirectiveValue(metadata.Get("Copyright", "Copyright (c) 2026 mtoanp"))
-    U_Metadata6 := EscapeDirectiveValue(metadata.Get("OriginalFilename", "Elodie's Magix.exe"))
+    U_Metadata6 := EscapeDirectiveValue(metadata.Get("OriginalFilename", "Elodie Magix.exe"))
     U_Metadata7 := EscapeDirectiveValue(MetadataVersion(metadata))
     U_Metadata8 := EscapeDirectiveValue(metadata.Get("HeaderTitle", "For Elodie, my love"))
     U_Metadata9 := EscapeDirectiveValue(metadata.Get("HeaderSubtitle", "Keep up the good work baby !"))

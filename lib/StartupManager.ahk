@@ -7,7 +7,7 @@ class StartupManager {
         this.Compiled := compiled
         this.Interpreter := interpreter
         this.Folder := folder
-        this.LinkPath := folder "\Elodie's Magix.lnk"
+        this.LinkPath := folder "\Elodie Magix.lnk"
     }
 
     IsEnabled() {
@@ -74,6 +74,6 @@ class StartupManager {
         arguments := this.Compiled ? "" : Chr(34) this.EntryPoint Chr(34)
         ; Reuse the app's named shortcut when it points to another build or location.
         FileCreateShortcut(target, this.LinkPath, workingDirectory, arguments,
-            "Start Elodie's Magix when signing in to Windows")
+            "Start Elodie Magix when signing in to Windows")
     }
 }

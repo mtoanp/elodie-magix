@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\UpdateWorker.ps1')
 
 if ($env:OS -ne 'Windows_NT') { throw 'Signing requires Windows.' }
-if ([string]::IsNullOrWhiteSpace($ExePath)) { $ExePath = Join-Path $PSScriptRoot "app\Elodie's Magix.exe" }
+if ([string]::IsNullOrWhiteSpace($ExePath)) { $ExePath = Join-Path $PSScriptRoot "app\Elodie Magix.exe" }
 if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) {
     throw 'Compile the application first, then run .\sign.ps1.'
 }
