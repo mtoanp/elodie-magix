@@ -3,6 +3,15 @@
 Alt + ²: show/hide UI
 Alt + ESC: quit
 
+Alt + Y: toggle the second screen between **Extend** (**Étendre**) and
+**PC screen only** (**Écran du PC uniquement**). Change or disable the shortcut in
+the **Second Screen** settings row. Existing configurations pick up Alt + Y
+automatically. Reload the script or rebuild and restart the EXE to use it.
+The toggle reads the current Windows display configuration on every press, so
+changes made through Win + P are respected. Windows restores its saved extended
+layout when enabling the screen again. With more than two displays, this switches
+all external screens together, like the Windows projection modes.
+
 Alt + T: toggle **Show this window on all desktops** for the active window
 (**Afficher cette fenêtre sur tous les bureaux** in Windows 11). Press again to
 unpin it. Change or disable the shortcut in the **Pin Window** settings row.

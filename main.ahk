@@ -19,6 +19,7 @@
 
 #Include %A_LineFile%\..\lib\Hotkeys.ahk
 #Include %A_LineFile%\..\lib\MonitorMover.ahk
+#Include %A_LineFile%\..\lib\DisplayProjection.ahk
 #Include %A_LineFile%\..\lib\DesktopCycler.ahk
 #Include %A_LineFile%\..\lib\WindowPinning.ahk
 #Include %A_LineFile%\..\lib\WindowFeedback.ahk
@@ -47,7 +48,8 @@ class HotkApp {
             "PreviousDesktop", ObjBindMethod(this, "SwitchDesktop", "Left"),
             "NextMonitor", ObjBindMethod(this, "MoveMonitor"),
             "SwapMonitors", ObjBindMethod(this, "SwapMonitors"),
-            "ToggleAllDesktops", ObjBindMethod(this, "ToggleAllDesktops")))
+            "ToggleAllDesktops", ObjBindMethod(this, "ToggleAllDesktops"),
+            "ToggleSecondScreen", ObjBindMethod(this, "ToggleSecondScreen")))
         this.Pending := HotkeySpec.Defaults()
         this.PendingEnabled := HotkeySpec.EnabledDefaults()
         this.MonitorDirection := 1
@@ -207,6 +209,8 @@ class HotkApp {
             "Exchange the focused monitor's windows with the next monitor (Alt + R by default)")
         this.Tooltips.Add(this.Fields["ToggleAllDesktops"],
             "Pin/unpin the active window on all desktops (Alt + T by default)")
+        this.Tooltips.Add(this.Fields["ToggleSecondScreen"],
+            "Toggle Extend / PC screen only (Alt + Y by default)")
     }
 
     Show(*) {
@@ -628,6 +632,21 @@ class HotkApp {
         catch as err
             TrayTip(err.Message, "Magix - Could not pin/unpin window", 3)
         ; A held key should change the pin once, even when keyboard repeat starts.
+        if hotkeyName != ""
+            KeyWait(RegExReplace(hotkeyName, "^[\$\^!+#]+"))
+    }
+
+    ToggleSecondScreen(hotkeyName := "", *) {
+        if this.Capturing
+            return
+        try {
+            enabled := DisplayProjection.Toggle()
+            this.SetStatus(enabled ? "Second screen enabled" : "PC screen only")
+        } catch as err {
+            this.SetStatus("Display switch failed", true, err.Message)
+            TrayTip(err.Message, "Magix - Could not switch displays", 3)
+        }
+        ; Avoid repeatedly switching displays while the shortcut is held down.
         if hotkeyName != ""
             KeyWait(RegExReplace(hotkeyName, "^[\$\^!+#]+"))
     }
