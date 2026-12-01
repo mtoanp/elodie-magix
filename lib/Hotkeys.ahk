@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 
 class HotkeySpec {
-    static Actions := ["NextDesktop", "PreviousDesktop", "NextMonitor", "SwapMonitors", "ToggleAllDesktops",
+    static Actions := ["PreviousDesktop", "NextDesktop", "NextMonitor", "SwapMonitors", "ToggleAllDesktops",
         "ToggleSecondScreen"]
     static Labels := Map("NextDesktop", "Next Desktop",
         "PreviousDesktop", "Prev Desktop", "NextMonitor", "Switch Monitor",
@@ -9,8 +9,10 @@ class HotkeySpec {
         "ToggleSecondScreen", "Second Screen")
 
     static Defaults() {
-        return Map("NextDesktop", "!z", "PreviousDesktop", "!a", "NextMonitor", "!e",
-            "SwapMonitors", "!r", "ToggleAllDesktops", "!t", "ToggleSecondScreen", "!y")
+        ; Physical French AZERTY number-row keys: & é " ' ( - (without Shift).
+        ; Keep the former A/Z actions in the same left-to-right order.
+        return Map("NextDesktop", "!sc003", "PreviousDesktop", "!sc002", "NextMonitor", "!sc004",
+            "SwapMonitors", "!sc005", "ToggleAllDesktops", "!sc006", "ToggleSecondScreen", "!sc007")
     }
 
     static EnabledDefaults() {
@@ -101,7 +103,12 @@ class HotkeySpec {
             if InStr(match[1], symbol)
                 text .= label " + "
         }
-        name := GetKeyName(match[2])
+        ; Label the physical number row as 1-0 without changing its scan codes.
+        sc := GetKeySC(match[2])
+        if sc >= 0x002 && sc <= 0x00B
+            name := Mod(sc - 1, 10)
+        else
+            name := GetKeyName(match[2])
         return text . (StrLen(name) = 1 ? StrUpper(name) : name)
     }
 

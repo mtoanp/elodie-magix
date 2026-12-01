@@ -206,11 +206,11 @@ class HotkApp {
         this.Tooltips.Add(this.ShowOnStartButton, "Show settings when Magix starts")
         this.Tooltips.Add(this.ShortcutInfo, "Alt + " Chr(0xB2) ": show/hide UI`nAlt + Esc: quit")
         this.Tooltips.Add(this.Fields["SwapMonitors"],
-            "Exchange the focused monitor's windows with the next monitor (Alt + R by default)")
+            "Exchange the focused monitor's windows with the next monitor (Alt + 4 by default)")
         this.Tooltips.Add(this.Fields["ToggleAllDesktops"],
-            "Pin/unpin the active window on all desktops (Alt + T by default)")
+            "Pin/unpin the active window on all desktops (Alt + 5 by default)")
         this.Tooltips.Add(this.Fields["ToggleSecondScreen"],
-            "Toggle Extend / PC screen only (Alt + Y by default)")
+            "Toggle Extend / PC screen only (Alt + 6 by default)")
     }
 
     Show(*) {

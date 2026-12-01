@@ -3,19 +3,32 @@
 Alt + ²: show/hide UI
 Alt + ESC: quit
 
-Alt + Y: toggle the second screen between **Extend** (**Étendre**) and
+Default action shortcuts use the French AZERTY number row, without Shift:
+
+| Action | Shortcut |
+| --- | --- |
+| Previous Desktop | `Alt + &` |
+| Next Desktop | `Alt + é` |
+| Switch Monitor | `Alt + "` |
+| Swap Monitors | `Alt + '` |
+| Pin Window | `Alt + (` |
+| Second Screen | `Alt + -` |
+
+Saved shortcuts are preserved. Click **Reset**, then **Save** in settings to apply
+these defaults to an existing configuration. Reload the script or rebuild and
+restart the EXE to use the updated version.
+
+Alt + -: toggle the second screen between **Extend** (**Étendre**) and
 **PC screen only** (**Écran du PC uniquement**). Change or disable the shortcut in
-the **Second Screen** settings row. Existing configurations pick up Alt + Y
-automatically. Reload the script or rebuild and restart the EXE to use it.
+the **Second Screen** settings row.
 The toggle reads the current Windows display configuration on every press, so
 changes made through Win + P are respected. Windows restores its saved extended
 layout when enabling the screen again. With more than two displays, this switches
 all external screens together, like the Windows projection modes.
 
-Alt + T: toggle **Show this window on all desktops** for the active window
+Alt + (: toggle **Show this window on all desktops** for the active window
 (**Afficher cette fenêtre sur tous les bureaux** in Windows 11). Press again to
 unpin it. Change or disable the shortcut in the **Pin Window** settings row.
-Existing configurations use Alt + T until you save a different shortcut.
 The targeted window's outline flashes once for about 150 ms: bright green when
 pinned, vivid orange when unpinned. The thicker border follows the window's rounded
 corner preference and stays square for maximized windows.
