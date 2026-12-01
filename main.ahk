@@ -219,11 +219,16 @@ class HotkApp {
         this.DefaultsButton.SetFont("s10", "Segoe UI Symbol")
         this.DefaultsButton.OnEvent("Click", ObjBindMethod(this, "UseDefaults"))
         this.Window.AddText("x248 y" footerY " w128 h26 Center cB85C7A", "Toan").SetFont("s14", "Segoe Script")
-        this.SaveButton := this.Window.AddButton("x248 y" (footerY + 30) " w128 h28 Default", "Save")
+        this.CheckUpdatesButton := this.Window.AddButton("x186 y" (footerY + 30) " w28 h28",
+        Chr(0xE896))
+        this.CheckUpdatesButton.SetFont("s11", "Segoe MDL2 Assets")
+        this.CheckUpdatesButton.OnEvent("Click", ObjBindMethod(this, "CheckForUpdates"))
+        this.SaveButton := this.Window.AddButton("x270 y" (footerY + 30) " w106 h28 Default", "Save")
         this.SaveButton.OnEvent("Click", ObjBindMethod(this, "Apply"))
         this.CustomDraw := GuiCustomDraw(this.Window)
         this.CustomDraw.Add(this.Status, ObjBindMethod(this, "DrawStatus"))
-        this.CustomDraw.Add(this.DefaultsButton, ObjBindMethod(this, "DrawDefaultsButton"))
+        this.CustomDraw.Add(this.DefaultsButton, ObjBindMethod(this, "DrawUtilityButton"))
+        this.CustomDraw.Add(this.CheckUpdatesButton, ObjBindMethod(this, "DrawUpdateButton"))
         this.CustomDraw.Add(this.SaveButton, ObjBindMethod(this, "DrawSaveButton"))
         this.Window.OnEvent("Close", ObjBindMethod(this, "Hide"))
         this.Window.OnEvent("Escape", ObjBindMethod(this, "Hide"))
@@ -236,6 +241,7 @@ class HotkApp {
         this.Tooltips.Add(this.TaskViewButton, "Open Task View (Win + Tab)")
         this.Tooltips.Add(this.StartupButton, "Start Magix with Windows")
         this.Tooltips.Add(this.ShowOnStartButton, "Show settings when Magix starts")
+        this.Tooltips.Add(this.CheckUpdatesButton, "Check for updates")
         this.Tooltips.Add(this.ShortcutInfo, "Alt + " Chr(0xB2) ": show/hide UI`nAlt + Esc: quit")
         this.Tooltips.Add(this.Fields["SwapMonitors"],
             "Exchange the focused monitor's windows with the next monitor (Alt + 4 by default)")
@@ -277,6 +283,12 @@ class HotkApp {
         if this.Capturing
             this.StopCapture()
         SendInput("#{Tab}")
+    }
+
+    CheckForUpdates(*) {
+        try Run("https://github.com/mtoanp/Elodie-magix/releases/latest")
+        catch as err
+            this.SetStatus("Could not check for updates", true, err.Message)
     }
 
     RefreshStartupButton() {
@@ -407,8 +419,12 @@ class HotkApp {
         return GuiTheme.DrawSaveButton(button, notification, this.HasUnsavedChanges())
     }
 
-    DrawDefaultsButton(button, notification) {
-        return GuiTheme.DrawDefaultsButton(button, notification)
+    DrawUtilityButton(button, notification) {
+        return GuiTheme.DrawUtilityButton(button, notification)
+    }
+
+    DrawUpdateButton(button, notification) {
+        return GuiTheme.DrawUtilityButton(button, notification, true)
     }
 
     DrawStatus(button, notification) {

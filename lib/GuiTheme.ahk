@@ -109,7 +109,7 @@ class GuiTheme {
         return 4 ; CDRF_SKIPDEFAULT
     }
 
-    static DrawDefaultsButton(button, notification) {
+    static DrawUtilityButton(button, notification, circular := false) {
         stageOffset := A_PtrSize = 8 ? 24 : 12
         if NumGet(notification, stageOffset, "UInt") != 1
             return 0
@@ -133,12 +133,17 @@ class GuiTheme {
             background := !button.Enabled ? 0xF1EEF5
                 : (paintState & 1) ? 0xD6C9E6
                 : (paintState & 0x40) ? 0xE9DFF2 : 0xF4EFF8
-            border := (paintState & 0x10) ? 0x8054A8 : 0xD9CBEA
+            border := ((paintState & 0x10) || (circular && (paintState & 0x40)))
+                ? 0x8054A8 : 0xD9CBEA
             DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(background))
             DllCall("gdi32\SetDCPenColor", "Ptr", dc, "UInt", this.ColorRef(border))
             radius := Round(6 * A_ScreenDPI / 96)
-            DllCall("gdi32\RoundRect", "Ptr", dc, "Int", left, "Int", top,
-                "Int", right, "Int", bottom, "Int", radius, "Int", radius)
+            if circular
+                DllCall("gdi32\Ellipse", "Ptr", dc, "Int", left, "Int", top,
+                    "Int", right, "Int", bottom)
+            else
+                DllCall("gdi32\RoundRect", "Ptr", dc, "Int", left, "Int", top,
+                    "Int", right, "Int", bottom, "Int", radius, "Int", radius)
             fontHandle := SendMessage(0x0031, 0, 0, button.Hwnd)
             if fontHandle
                 DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", fontHandle, "Ptr")
