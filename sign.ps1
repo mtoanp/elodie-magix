@@ -6,6 +6,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib\UpdateWorker.ps1')
 
 if ($env:OS -ne 'Windows_NT') { throw 'Signing requires Windows.' }
 if ([string]::IsNullOrWhiteSpace($ExePath)) { $ExePath = Join-Path $PSScriptRoot "app\Elodie's Magix.exe" }
@@ -22,31 +23,21 @@ try {
 }
 
 $now = Get-Date
+$publicPath = Join-Path $PSScriptRoot 'mtoanp.cer'
+$publicCertificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($publicPath)
+if ((Get-BytesHash $publicCertificate.RawData) -cne $script:PublisherCertificateHash) {
+    throw 'mtoanp.cer does not match the updater publisher pin. Review certificate rotation before signing.'
+}
 $certificate = Get-ChildItem -LiteralPath 'Cert:\CurrentUser\My' -CodeSigningCert |
     Where-Object {
-        $_.Subject -eq 'CN=mtoanp' -and $_.FriendlyName -eq "Elodie's Magix signing" -and
+        $_.Thumbprint -eq $publicCertificate.Thumbprint -and
         $_.HasPrivateKey -and $_.NotBefore -le $now -and $_.NotAfter -gt $now
     } | Sort-Object NotAfter -Descending | Select-Object -First 1
 
 if ($null -eq $certificate) {
-    $parameters = @{
-        Type = 'CodeSigningCert'
-        Subject = 'CN=mtoanp'
-        FriendlyName = "Elodie's Magix signing"
-        CertStoreLocation = 'Cert:\CurrentUser\My'
-        Provider = 'Microsoft Software Key Storage Provider'
-        KeyAlgorithm = 'RSA'
-        KeyLength = 3072
-        HashAlgorithm = 'SHA256'
-        KeyUsage = 'DigitalSignature'
-        KeyExportPolicy = 'NonExportable'
-        NotBefore = $now.AddMinutes(-5)
-        NotAfter = $now.AddYears(1)
-    }
-    $certificate = New-SelfSignedCertificate @parameters
+    throw 'The pinned publisher certificate and its private key must be available and unexpired in Cert:\CurrentUser\My. Certificate rotation must be planned before distributing updates.'
 }
 
-$publicPath = Join-Path $PSScriptRoot 'mtoanp.cer'
 $stagedPath = Join-Path (Split-Path -Parent $ExePath) ('.sign-' + [guid]::NewGuid().ToString('N') + '.exe')
 try {
     # Publish the signed copy only after verification, keeping the original on failure.
@@ -55,13 +46,7 @@ try {
     if ($null -eq $signature.SignerCertificate -or $signature.SignerCertificate.Thumbprint -ne $certificate.Thumbprint) {
         throw "Signing failed: $($signature.StatusMessage)"
     }
-    # Self-signed certificates can report UnknownError for CERT_E_UNTRUSTEDROOT.
-    # Allow that specific Windows error; reject hash mismatches and other failures.
-    $untrustedRootMessage = [System.ComponentModel.Win32Exception]::new(-2146762487).Message
-    if ($signature.Status -ne 'Valid' -and $signature.StatusMessage -ne $untrustedRootMessage) {
-        throw "Signature verification failed: $($signature.StatusMessage)"
-    }
-    Export-Certificate -Cert $certificate -FilePath $publicPath -Type CERT -Force | Out-Null
+    Assert-PublisherSignature $stagedPath
     Move-Item -LiteralPath $stagedPath -Destination $ExePath -Force
     Write-Warning 'Self-signed certificate: other PCs and SmartScreen will not automatically trust it.'
     [pscustomobject]@{

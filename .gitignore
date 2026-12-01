@@ -2,6 +2,7 @@
 /*.exe
 config.ini
 app/
+tests/.work-*/
 
 # Generated public signing certificate
 # /mtoanp.cer

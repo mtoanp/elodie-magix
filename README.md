@@ -69,10 +69,76 @@ After compiling, close the application and run:
 .\sign.ps1
 ```
 
-This creates or reuses a local `mtoanp` code-signing certificate, exports the
-public `mtoanp.cer`, and signs `app/Elodie's Magix.exe` with SHA-256. The non-exportable
-private key stays in `Cert:\CurrentUser\My` on this Windows account and PC.
+This uses the existing code-signing certificate matching the committed public
+`mtoanp.cer` and the updater's SHA-256 certificate pin, and signs
+`app/Elodie's Magix.exe` with SHA-256. The non-exportable private key stays in
+`Cert:\CurrentUser\My` on this Windows account and PC. Signing fails if the pinned
+certificate or its private key is missing or expired; it never silently creates
+a different publisher certificate.
 Run the tool again after each compilation. No Windows trust settings are changed.
 The certificate lasts one year; signatures have no trusted timestamp.
 Self-signed certificates do not remove SmartScreen warnings on other PCs:
 [Microsoft guidance](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
+
+## Portable updates
+
+The **Check for updates** button in a compiled EXE queries the public GitHub
+`releases/latest` API without credentials. A newer stable `vMAJOR.MINOR.PATCH`
+release shows its version and notes, with **Update now**, **View release** and
+**Later** buttons. Development `.ahk` scripts cannot update themselves.
+
+**Update now** downloads in the background with progress and cancellation. The
+updater checks GitHub's SHA-256 asset digest, byte length, PE architecture,
+application identity, embedded version, and Windows Authenticode signature against
+the exact pinned publisher certificate. It only tolerates the specific Windows
+untrusted-root error for that self-signed certificate. It rejects modified files,
+other publishers, expired certificates, identical versions and downgrades.
+No certificates are added to Windows trust stores.
+
+After verification, the app validates and saves the current settings (including
+pending edits) using the existing Save behavior. Invalid settings cancel the
+update. A temporary Windows PowerShell 5.1 worker waits for the app to exit,
+atomically replaces the EXE with a backup, then restarts it from the same path and
+working directory. The new app must acknowledge successful initialization within
+30 seconds and stay alive for two more seconds. Startup or installation failures
+restore and restart the original EXE. `config.ini` and Windows startup shortcuts
+stay in place. Successful updates remove their backup and temporary files;
+failures after shutdown retain diagnostic files and report any recovery path.
+
+The worker is embedded by Ahk2Exe using `FileInstall`; no permanent updater,
+PowerShell module, GitHub token or administrator elevation is needed. The portable
+directory and EXE must be writable and Windows PowerShell must be permitted by
+the machine's policy. Security products can also block PowerShell from starting a
+new executable; that failure restores and restarts the original application.
+A machine-wide named mutex prevents simultaneous workers
+for the same executable. Checking is always manual.
+
+For each release:
+
+1. Set `Version` in `metadata.ini`, compile, and run `sign.ps1`.
+2. Upload the signed EXE to a stable GitHub Release tagged with the matching
+   `vMAJOR.MINOR.PATCH`. Prefer the original filename `Elodie's Magix.exe`; if that
+   name is absent, only a release with a single EXE is selected. Architecture is
+   checked again before installation.
+3. Ensure the asset API supplies a `sha256:...` digest. Older assets without a
+   digest must be uploaded again. Missing/ambiguous assets disable **Update now**
+   while keeping release notes and **View release** available.
+
+The pinned certificate expires **26 November 2027** and the current signing process
+has no trusted timestamp. Plan a certificate transition while clients can still
+accept an update signed by this certificate; changing only the signing key or
+the public `.cer` file will make older clients reject new releases. Releases
+installed through this updater must retain its startup acknowledgment protocol.
+
+Run the isolated tests on Windows with AutoHotkey v2, Ahk2Exe and the pinned local
+signing key (temporary test EXEs are compiled and signed, then removed):
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\UpdateWorker.Tests.ps1
+```
+
+The version-only tests need no signing key:
+
+```powershell
+& 'C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe' /ErrorStdOut tests\AppUpdater.ahk
+```

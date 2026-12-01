@@ -27,6 +27,7 @@
 #Include %A_LineFile%\..\lib\StartupManager.ahk
 #Include %A_LineFile%\..\lib\ControlTooltips.ahk
 #Include %A_LineFile%\..\lib\BuildMetadata.ahk
+#Include %A_LineFile%\..\lib\AppUpdater.ahk
 
 AppVersion := GetAppVersion()
 
@@ -66,6 +67,7 @@ class HotkApp {
         this.MouseMessages := [0x0201, 0x0204, 0x0207, 0x020B, 0x00A1, 0x00A4, 0x00A7, 0x00AB]
         this.CaptureClickCallback := ObjBindMethod(this, "OnCaptureMouseClick")
         this.BuildGui()
+        this.Updater := AppUpdater(this)
     }
 
     Start() {
@@ -86,10 +88,12 @@ class HotkApp {
         for message in this.MouseMessages
             OnMessage(message, this.FieldClickCallback)
         OnExit(ObjBindMethod(this, "OnExit"))
-        this.LoadConfiguration()
+        if this.LoadConfiguration()
+            AppUpdater.AcknowledgeStartup()
     }
 
     LoadConfiguration() {
+        loaded := true
         try {
             this.ShowOnStart := this.Store.LoadShowOnStart()
             this.Pending := this.Store.Load()
@@ -108,6 +112,7 @@ class HotkApp {
             this.SavedMonitorDirection := this.MonitorDirection
             this.SetStatus("")
         } catch as err {
+            loaded := false
             this.SetStatus("Settings error", true, err.Message)
             this.Show()
         }
@@ -116,6 +121,7 @@ class HotkApp {
         this.RefreshShowOnStartButton()
         if this.ShowOnStart && !this.Visible
             this.Show()
+        return loaded
     }
 
     BuildGui() {
@@ -286,9 +292,9 @@ class HotkApp {
     }
 
     CheckForUpdates(*) {
-        try Run("https://github.com/mtoanp/Elodie-magix/releases/latest")
-        catch as err
-            this.SetStatus("Could not check for updates", true, err.Message)
+        if this.Capturing
+            this.StopCapture()
+        this.Updater.Check()
     }
 
     RefreshStartupButton() {
@@ -700,6 +706,7 @@ class HotkApp {
     }
 
     OnExit(*) {
+        this.Updater.Shutdown()
         if this.Capturing
             this.StopCapture()
         this.Feedback.Stop()
