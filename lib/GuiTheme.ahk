@@ -44,6 +44,24 @@ class GuiCustomDraw {
 }
 
 class GuiTheme {
+    static RoundPanel(control, radius := 8) {
+        bounds := Buffer(16)
+        if !DllCall("GetClientRect", "Ptr", control.Hwnd, "Ptr", bounds, "Int")
+            throw OSError(A_LastError, "Reading panel bounds")
+        diameter := Round(radius * 2 * DllCall("GetDpiForWindow", "Ptr", control.Hwnd, "UInt") / 96)
+        region := DllCall("gdi32\CreateRoundRectRgn", "Int", 0, "Int", 0,
+            "Int", NumGet(bounds, 8, "Int") + 1, "Int", NumGet(bounds, 12, "Int") + 1,
+            "Int", diameter, "Int", diameter, "Ptr")
+        if !region
+            throw OSError(A_LastError, "Rounding a panel")
+        if !DllCall("SetWindowRgn", "Ptr", control.Hwnd, "Ptr", region, "Int", true, "Int") {
+            errorCode := A_LastError
+            DllCall("gdi32\DeleteObject", "Ptr", region)
+            throw OSError(errorCode, "Applying rounded panel corners")
+        }
+        ; Windows owns the region after SetWindowRgn succeeds.
+    }
+
     ; Custom-paint a native push button so its colors also work with Windows
     ; visual styles. The control retains its normal keyboard/default-button behavior.
     static DrawSaveButton(button, notification, needsSave := false) {
@@ -177,7 +195,7 @@ class GuiTheme {
         }
     }
 
-    static DrawStatus(button, notification, isError := false) {
+    static DrawStatus(button, notification, isError := false, background := "FFF8FB") {
         stageOffset := A_PtrSize = 8 ? 24 : 12
         if NumGet(notification, stageOffset, "UInt") != 1
             return 0
@@ -185,23 +203,13 @@ class GuiTheme {
         rectOffset := A_PtrSize = 8 ? 40 : 20
         bounds := Buffer(16)
         DllCall("RtlMoveMemory", "Ptr", bounds, "Ptr", notification + rectOffset, "UPtr", 16)
-        left := NumGet(bounds, 0, "Int")
-        top := NumGet(bounds, 4, "Int")
         right := NumGet(bounds, 8, "Int")
-        bottom := NumGet(bounds, 12, "Int")
         savedDc := DllCall("gdi32\SaveDC", "Ptr", dc, "Int")
         try {
             brush := DllCall("gdi32\GetStockObject", "Int", 18, "Ptr")
-            pen := DllCall("gdi32\GetStockObject", "Int", 8, "Ptr")
             DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", brush, "Ptr")
-            DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", pen, "Ptr")
-            DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(0xFFF8FB))
+            DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(Integer("0x" background)))
             DllCall("FillRect", "Ptr", dc, "Ptr", bounds, "Ptr", brush)
-            background := isError ? 0xFFFBFA : 0xFFFDFF
-            DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(background))
-            radius := Round(8 * A_ScreenDPI / 96)
-            DllCall("gdi32\RoundRect", "Ptr", dc, "Int", left, "Int", top,
-                "Int", right, "Int", bottom, "Int", radius, "Int", radius)
             fontHandle := SendMessage(0x0031, 0, 0, button.Hwnd)
             if fontHandle
                 DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", fontHandle, "Ptr")

@@ -132,36 +132,63 @@ class HotkApp {
         this.Window.SetFont("s10 c344054", "Segoe UI")
         this.Window.AddText("x24 y64 w352 h28 +0x200 c8863B8",
             GetAppMetadataValue("HeaderSubtitle", "Keep up the good work baby !")).SetFont("s11", "Segoe Script")
-        this.TaskViewButton := this.Window.AddText("x24 y110 w24 h24 Center +0x200 c667085", Chr(0xE80F))
+        this.ToolbarColor := "F6EFF7"
+        toolbarBackground := this.Window.AddText("x16 y100 w368 h42 +0x4000000 Background"
+            this.ToolbarColor, "")
+        this.TaskViewButton := this.Window.AddText("x24 y110 w24 h24 Center +0x200 c667085 Background"
+            this.ToolbarColor, Chr(0xE80F))
         this.TaskViewButton.SetFont("s14 cC25478", "Segoe MDL2 Assets")
         this.TaskViewButton.OnEvent("Click", ObjBindMethod(this, "ShowTaskView"))
-        this.StartupButton := this.Window.AddText("x54 y110 w24 h24 Center +0x200", Chr(0xE7E8))
+        this.StartupButton := this.Window.AddText("x54 y110 w24 h24 Center +0x200 Background"
+            this.ToolbarColor, Chr(0xE7E8))
         this.StartupButton.OnEvent("Click", ObjBindMethod(this, "ToggleStartup"))
-        this.ShowOnStartButton := this.Window.AddText("x84 y110 w24 h24 Center +0x200", Chr(0xE890))
+        this.ShowOnStartButton := this.Window.AddText("x84 y110 w24 h24 Center +0x200 Background"
+            this.ToolbarColor, Chr(0xE890))
         this.ShowOnStartButton.OnEvent("Click", ObjBindMethod(this, "ToggleShowOnStart"))
         ; SS_NOTIFY allows hover tracking; this label deliberately has no click action.
-        this.ShortcutInfo := this.Window.AddText("x114 y110 w24 h24 Center +0x300 c8863B8", "!")
+        this.ShortcutInfo := this.Window.AddText("x114 y110 w24 h24 Center +0x300 c8863B8 Background"
+            this.ToolbarColor, "!")
         this.ShortcutInfo.SetFont("s14 bold", "Segoe UI")
         this.Status := this.Window.AddButton("x148 y108 w228 h26 -Tabstop", "")
         this.Status.SetFont("s9", "Segoe UI")
         this.Status.OnEvent("Click", ObjBindMethod(this, "ShowStatusDetails"))
         this.StatusIsError := false
         this.StatusDetails := ""
+        GuiTheme.RoundPanel(toolbarBackground)
+        DllCall("SetWindowPos", "Ptr", toolbarBackground.Hwnd, "Ptr", 1,
+            "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13) ; HWND_BOTTOM
         this.Fields := Map()
         this.FieldActions := Map()
         this.EnableButtons := Map()
         this.ClearButtons := Map()
+        this.RowBackgrounds := Map()
+        groupColors := ["F8EDF3", "F1EFF9", "EDF6F2"]
+        rowSpacing := 38
+        groupGap := 12
+        firstRowY := 156
         for index, action in HotkeySpec.Actions {
-            y := 148 + (index - 1) * 38
+            groupIndex := (index - 1) // 2 + 1
+            groupColor := groupColors[groupIndex]
+            this.RowBackgrounds[action] := groupColor
+            y := firstRowY + (index - 1) * rowSpacing + (groupIndex - 1) * groupGap
+            ; Place each untitled background before its two rows of controls.
+            if Mod(index, 2)
+                groupBackground := this.Window.AddText("x16 y" (y - 8)
+                " w368 h1 +0x4000000 Background" groupColor, "")
             field := this.Window.AddEdit("x144 y" y " w196 r1 Center ReadOnly BackgroundFFFFFF +0x4000000")
             field.GetPos(, , , &fieldHeight)
+            if Mod(index, 2) {
+                groupBackground.Move(, , , rowSpacing + fieldHeight + 16)
+                GuiTheme.RoundPanel(groupBackground)
+            }
             labelWidth := action = "NextMonitor" ? 94 : 112
-            this.Window.AddText("x24 y" y " w" labelWidth " h" fieldHeight " +0x200", HotkeySpec.Labels[action])
+            this.Window.AddText("x24 y" y " w" labelWidth " h" fieldHeight
+                " +0x200 Background" groupColor, HotkeySpec.Labels[action])
             this.Fields[action] := field
             this.FieldActions[field.Hwnd] := action
             ; Separate sibling controls stay clickable even when the input is locked.
             enableIcon := this.Window.AddText("x348 y" y " w28 h" fieldHeight
-                " Center +0x200 BackgroundTrans", "")
+                " Center +0x200 Background" groupColor, "")
             enableIcon.SetFont("s13", "Segoe MDL2 Assets")
             enableIcon.OnEvent("Click", ObjBindMethod(this, "ToggleActionEnabled", action))
             this.EnableButtons[action] := enableIcon
@@ -173,12 +200,17 @@ class HotkApp {
             this.ClearButtons[action] := clear
             if action = "NextMonitor" {
                 this.MonitorDirectionButton := this.Window.AddText("x120 y" y
-                    " w20 h" fieldHeight " Center +0x200 c8863B8", "")
+                    " w20 h" fieldHeight " Center +0x200 c8863B8 Background" groupColor, "")
                 this.MonitorDirectionButton.SetFont("s14", "Segoe UI Symbol")
                 this.MonitorDirectionButton.OnEvent("Click", ObjBindMethod(this, "ToggleMonitorDirection"))
             }
+            ; Native child controls are added behind existing siblings.
+            if !Mod(index, 2)
+                DllCall("SetWindowPos", "Ptr", groupBackground.Hwnd, "Ptr", 1,
+                    "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13) ; HWND_BOTTOM
         }
-        footerY := 156 + HotkeySpec.Actions.Length * 38
+        footerY := firstRowY + 8 + HotkeySpec.Actions.Length * rowSpacing
+            + ((HotkeySpec.Actions.Length - 1) // 2) * groupGap
         this.WindowHeight := footerY + 82
         this.Window.AddText("x24 y" footerY " w106 h26 Center +0x200", "Version " AppVersion).SetFont(
             "s9 italic c8054A8", "Segoe UI")
@@ -299,7 +331,7 @@ class HotkApp {
             enableIcon := this.EnableButtons[action]
             enableIcon.Text := Chr(0xE73E) ; Check mark in the built-in Windows icon font.
             enableIcon.SetFont("s13 bold c" (enabled ? "358A5B" : "98A2B3"), "Segoe MDL2 Assets")
-            enableIcon.Opt("Background" this.Window.BackColor)
+            enableIcon.Opt("Background" this.RowBackgrounds[action])
             this.ClearButtons[action].Opt("Background" background)
             this.RaiseOverlay(this.ClearButtons[action])
         }
@@ -380,7 +412,7 @@ class HotkApp {
     }
 
     DrawStatus(button, notification) {
-        return GuiTheme.DrawStatus(button, notification, this.StatusIsError)
+        return GuiTheme.DrawStatus(button, notification, this.StatusIsError, this.ToolbarColor)
     }
 
     RefreshSaveButton() {
