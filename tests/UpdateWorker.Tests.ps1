@@ -10,6 +10,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 . (Join-Path $project 'lib\UpdateWorker.ps1')
+Set-ReleaseApi 'https://api.github.com/repos/mtoanp/elodie-magix/releases/latest'
 $script:Passed = 0
 $script:Failed = [Collections.Generic.List[string]]::new()
 $script:UnicodeNotes = [string][char]0x65E5 + [char]0x672C + [char]0x8A9E
@@ -215,6 +216,32 @@ class FixtureUpdater extends AppUpdater {
             Expect-Failure { Get-ReleaseResponse } 'Could not reach GitHub'
         } finally { Remove-Item Function:\Invoke-WebRequest }
     }
+    Test 'configured API selects the repository for requests, release links and allowed assets' {
+        $originalApi = $script:ReleaseApi
+        function Invoke-WebRequest {
+            param($Uri)
+            Assert ($Uri -ceq 'https://api.github.com/repos/example/magix-fork/releases/latest') 'Configured API was not requested.'
+            return [pscustomobject]@{StatusCode = 200; Content = ($script:ConfiguredRelease | ConvertTo-Json -Depth 6)}
+        }
+        try {
+            Set-ReleaseApi 'https://api.github.com/repos/example/magix-fork/releases/latest'
+            $script:ConfiguredRelease = New-Release $newExe
+            $script:ConfiguredRelease.assets[0].browser_download_url = 'https://github.com/example/magix-fork/releases/download/v1.2.2/Magix%20fixture.exe'
+            $configured = Get-ReleaseMetadata (Get-ReleaseResponse) 'Magix fixture.exe'
+            Assert (-not $configured.AssetError) 'Configured repository asset was rejected.'
+            Assert ($configured.Url -ceq 'https://github.com/example/magix-fork/releases/tag/v1.2.2') 'Release link used the wrong repository.'
+            Assert ([bool](Get-ReleaseMetadata (New-Release $newExe) '').AssetError) 'Asset from another repository was accepted.'
+            foreach ($invalidApi in @('', 'http://api.github.com/repos/example/magix-fork/releases/latest',
+                'https://evil.example/repos/example/magix-fork/releases/latest',
+                'https://api.github.com/repos/example/magix-fork/releases/latest?other=1',
+                'https://api.github.com/repos/example/magix-fork/releases/latest/extra')) {
+                Expect-Failure { Set-ReleaseApi $invalidApi } 'GitHub HTTPS releases/latest'
+            }
+        } finally {
+            Remove-Item Function:\Invoke-WebRequest
+            Set-ReleaseApi $originalApi
+        }
+    }
     Test 'streamed download, progress, truncation, cancellation and redirect restrictions' {
         $script:DownloadBytes = [IO.File]::ReadAllBytes($newExe)
         $script:DownloadStatus = 200
@@ -398,22 +425,29 @@ class FixtureUpdater extends AppUpdater {
         $mutexName = 'Global\ElodieMagix.Update.' + (Get-BytesHash ([Text.Encoding]::UTF8.GetBytes($scenario.Target.ToLowerInvariant())))
         $mutex = [Threading.Mutex]::new($true, $mutexName)
         try {
-            $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $workerPath + '" -Mode Check -Directory "' + $stage + '" -Target "' + $scenario.Target + '" -CurrentVersion 1.2.1 -OriginalPid ' + $scenario.Parent.Id
+            $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $workerPath + '" -Mode Check -Directory "' + $stage + '" -Target "' + $scenario.Target + '" -CurrentVersion 1.2.1 -ReleaseApi "' + $script:ReleaseApi + '" -OriginalPid ' + $scenario.Parent.Id
             $worker = Start-Process -FilePath "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $arguments -PassThru -WindowStyle Hidden
             Assert ($worker.WaitForExit(10000)) 'Concurrent worker did not exit.'
             Assert ([IO.File]::ReadAllText((Join-Path $stage 'error.txt')) -match 'Another update is already running') 'Concurrent worker was not rejected.'
         } finally { $mutex.ReleaseMutex(); $mutex.Dispose(); Stop-Scenario $scenario }
     }
-    Test 'full application compiles, signs and starts using embedded version metadata' {
+    Test 'full application compiles, signs and starts using embedded version and release API metadata' {
         $sourceRoot = Join-Path $work 'full-build'
         [IO.Directory]::CreateDirectory($sourceRoot) | Out-Null
-        foreach ($name in @('main.ahk', 'metadata.ini', 'mtoanp.cer', 'sign.ps1')) {
+        foreach ($name in @('main.ahk', 'app.ini', 'mtoanp.cer', 'sign.ps1')) {
             Copy-Item -LiteralPath (Join-Path $project $name) -Destination (Join-Path $sourceRoot $name)
         }
         foreach ($name in @('lib', 'assets')) {
             Copy-Item -LiteralPath (Join-Path $project $name) -Destination (Join-Path $sourceRoot $name) -Recurse
         }
         $fullSource = Join-Path $sourceRoot 'main.ahk'
+        $expectedApi = 'https://api.github.com/repos/example/compiled-magix/releases/latest'
+        $appIniPath = Join-Path $sourceRoot 'app.ini'
+        $appSettings = [regex]::Replace([IO.File]::ReadAllText($appIniPath), '(?m)^ReleaseApi\s*=\s*\S+', ('ReleaseApi = ' + $expectedApi))
+        [IO.File]::WriteAllText($appIniPath, $appSettings, [Text.Encoding]::UTF8)
+        $source = [IO.File]::ReadAllText($fullSource).Replace('AppVersion := GetAppVersion()',
+            ('FileAppend(GetAppReleaseApi(), A_ScriptDir "\release-api.txt")' + [Environment]::NewLine + 'AppVersion := GetAppVersion()'))
+        [IO.File]::WriteAllText($fullSource, $source, [Text.Encoding]::UTF8)
         $compile = Start-Process -FilePath $Compiler -ArgumentList @('/in', ('"' + $fullSource + '"'), '/base', ('"' + $AutoHotkey + '"'), '/silent') -PassThru -WindowStyle Hidden
         $null = $compile.Handle
         Assert ($compile.WaitForExit(30000)) 'Full application compilation timed out.'
@@ -427,8 +461,9 @@ class FixtureUpdater extends AppUpdater {
         $process = Start-Fixture $fullExe
         try {
             Assert (-not $process.WaitForExit(1000)) 'Compiled application failed during startup.'
-            $expectedVersion = [regex]::Match([IO.File]::ReadAllText((Join-Path $sourceRoot 'metadata.ini')), '(?m)^Version\s*=\s*(\S+)').Groups[1].Value
+            $expectedVersion = [regex]::Match([IO.File]::ReadAllText($appIniPath), '(?m)^Version\s*=\s*(\S+)').Groups[1].Value
             Assert ([Diagnostics.FileVersionInfo]::GetVersionInfo($fullExe).ProductVersion -eq $expectedVersion) 'Version metadata was not reused.'
+            Assert ([IO.File]::ReadAllText((Join-Path $sourceRoot 'app\release-api.txt')) -ceq $expectedApi) 'Configured release API was not embedded.'
         } finally { Stop-Fixture $fullExe; $process.Dispose() }
     }
     Test 'status files atomically publish progress and completion' {

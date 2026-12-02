@@ -5,6 +5,7 @@ param(
     [string]$Directory,
     [string]$Target,
     [string]$CurrentVersion,
+    [string]$ReleaseApi,
     [int]$OriginalPid
 )
 
@@ -14,8 +15,17 @@ $ErrorActionPreference = 'Stop'
 # SHA-256 of the DER-encoded, repository-owned mtoanp.cer. Never trust a
 # certificate supplied by the release, a subject name, or the local trust store.
 $script:PublisherCertificateHash = '71B798F6DCACC13A2F479613FA05F6A63F47BFF288B99B757AF85DC9397CA86A'
-$script:Repository = 'https://github.com/mtoanp/elodie-magix'
-$script:ReleaseApi = 'https://api.github.com/repos/mtoanp/elodie-magix/releases/latest'
+$script:Repository = ''
+$script:RepositoryPath = ''
+
+function Set-ReleaseApi([string]$Value) {
+    if ($Value -notmatch '\Ahttps://api\.github\.com/repos/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases/latest\z') {
+        throw 'ReleaseApi must be a GitHub HTTPS releases/latest API URL.'
+    }
+    $script:ReleaseApi = $Value
+    $script:RepositoryPath = '/' + $Matches[1]
+    $script:Repository = 'https://github.com' + $script:RepositoryPath
+}
 
 function Get-BytesHash([byte[]]$Bytes) {
     $algorithm = [Security.Cryptography.SHA256]::Create()
@@ -115,7 +125,7 @@ function Get-ReleaseMetadata($Release, [string]$OriginalFilename) {
             throw 'The release executable has no SHA-256 digest. Upload a fresh asset to GitHub Releases.'
         }
         $uri = [uri]$asset.browser_download_url
-        $expectedPath = "/mtoanp/elodie-magix/releases/download/$($Release.tag_name)/$($asset.name)"
+        $expectedPath = "$script:RepositoryPath/releases/download/$($Release.tag_name)/$($asset.name)"
         if ($uri.Scheme -ne 'https' -or $uri.Host -ne 'github.com' -or -not $uri.IsDefaultPort -or
             $uri.UserInfo -or $uri.Query -or $uri.Fragment -or
             [uri]::UnescapeDataString($uri.AbsolutePath) -ine $expectedPath -or
@@ -311,6 +321,7 @@ function Invoke-UpdateWorker {
         $mutex = [Threading.Mutex]::new($false, $mutexName)
         try { $ownsMutex = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $ownsMutex = $true }
         if (-not $ownsMutex) { throw 'Another update is already running for this application.' }
+        Set-ReleaseApi $ReleaseApi
         if ($Mode -eq 'Check') {
             Write-UpdateStatus $Directory 'checking'
             $release = Get-ReleaseMetadata (Get-ReleaseResponse) $targetInfo.OriginalFilename

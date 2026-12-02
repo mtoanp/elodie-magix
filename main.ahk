@@ -3,8 +3,10 @@
 
 ; Author: mtoanp
 ; These directives also apply when compiling with AHK++.
-; Read metadata.ini and its defaults at compile time.
+; Read app.ini and its defaults at compile time.
 ;@Ahk2Exe-Obey U_Metadata, #Include %A_ScriptDir%\lib\BuildMetadata.ahk`nLoadCompilerMetadata(), 9
+; Obey supports at most nine extra results; capture the API URL separately.
+;@Ahk2Exe-Obey U_ReleaseApi, #Include %A_ScriptDir%\lib\BuildMetadata.ahk`nLoadCompilerMetadata()
 ;@Ahk2Exe-ExeName %A_ScriptDir%\app\Elodie Magix.exe
 ;@Ahk2Exe-SetMainIcon %U_Metadata%
 ;@Ahk2Exe-SetName %U_Metadata1%
@@ -16,6 +18,7 @@
 ;@Ahk2Exe-SetVersion %U_Metadata7%
 ;@Ahk2Exe-Set HeaderTitle, %U_Metadata8%
 ;@Ahk2Exe-Set HeaderSubtitle, %U_Metadata9%
+;@Ahk2Exe-Set ReleaseApi, %U_ReleaseApi%
 
 #Include %A_LineFile%\..\lib\Hotkeys.ahk
 #Include %A_LineFile%\..\lib\MonitorMover.ahk

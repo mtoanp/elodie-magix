@@ -93,6 +93,7 @@ class AppUpdater {
         . " -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " this.Quote(this.Directory "\worker.ps1")
         . " -Mode " mode " -Directory " this.Quote(this.Directory)
         . " -Target " this.Quote(A_ScriptFullPath) " -CurrentVersion " this.Quote(this.CurrentVersion)
+        . " -ReleaseApi " this.Quote(GetAppReleaseApi())
         . " -OriginalPid " DllCall("GetCurrentProcessId", "UInt")
         this.WorkerStarted := A_TickCount
         this.Phase := mode
