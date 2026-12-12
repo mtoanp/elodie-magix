@@ -87,9 +87,10 @@ class HotkApp {
     }
 
     Start() {
+        global AppVersion
         Persistent(true)
         InstallKeybdHook()
-        A_IconTip := this.Window.Title " happen with Alt + " Chr(0xB2)
+        A_IconTip := this.Window.Title " " AppVersion
         A_TrayMenu.Delete()
         A_TrayMenu.Add("Configure hotkeys", ObjBindMethod(this, "Show"))
         A_TrayMenu.Default := "Configure hotkeys"
