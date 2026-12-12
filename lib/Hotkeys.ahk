@@ -1,27 +1,41 @@
 #Requires AutoHotkey v2.0
 
 class HotkeySpec {
-    static Actions := ["PreviousDesktop", "NextDesktop", "NextMonitor", "SwapMonitors", "ToggleAllDesktops",
-        "ToggleSecondScreen"]
+    static BuiltInActions := ["PreviousDesktop", "NextDesktop", "NextMonitor", "SwapMonitors",
+        "ToggleAllDesktops", "ToggleSecondScreen"]
     static Labels := Map("NextDesktop", "Next Desktop",
         "PreviousDesktop", "Prev Desktop", "NextMonitor", "Switch Monitor",
         "SwapMonitors", "Swap Monitors", "ToggleAllDesktops", "Pin Window",
-        "ToggleSecondScreen", "Second Screen")
+        "ToggleSecondScreen", "Second Screen", "Mapping1", "Mapping 1", "Mapping2", "Mapping 2")
+    static MappingOutputs := Map("Mapping1", "Mapping1Output", "Mapping2", "Mapping2Output")
+    static SequenceTimeout := 1500
+    static ModifierSymbols := Map(0x10, "+", 0x11, "^", 0x12, "!", 0x5B, "#", 0x5C, "#",
+        0xA0, "+", 0xA1, "+", 0xA2, "^", 0xA3, "^", 0xA4, "!", 0xA5, "!")
+
+    static __New() {
+        this.Actions := this.BuiltInActions.Clone()
+        for action in this.MappingOutputs
+            this.Actions.Push(action)
+    }
 
     static Defaults(settings) {
         defaults := Map()
         for action in this.Actions
             defaults[action] := settings.Get(action, "")
+        for , output in this.MappingOutputs
+            defaults[output] := ""
         return defaults
     }
 
     static EnabledDefaults() {
-        return Map("NextDesktop", true, "PreviousDesktop", true, "NextMonitor", true,
-            "SwapMonitors", true, "ToggleAllDesktops", true, "ToggleSecondScreen", true)
+        enabled := Map()
+        for action in this.Actions
+            enabled[action] := !this.MappingOutputs.Has(action)
+        return enabled
     }
 
     ; Use one representation for aliases, modifier order and physical key identity.
-    static Normalize(value) {
+    static Normalize(value, allowPlainKey := false) {
         value := Trim(value)
         if value = ""
             return ""
@@ -37,21 +51,20 @@ class HotkeySpec {
         key := match[2]
         sc := GetKeySC(key)
         vk := GetKeyVK(key)
-        if !vk || vk < 8 || vk = 0x10 || vk = 0x11 || vk = 0x12
-            || vk = 0x5B || vk = 0x5C || (vk >= 0xA0 && vk <= 0xA5)
+        if !vk || vk < 8 || this.IsModifier(vk)
             throw ValueError("Choose a keyboard key, rather than a modifier or mouse button.")
         if RegExMatch(key, "i)^sc([0-9a-f]+)$", &code)
             && (Integer("0x" code[1]) < 1 || Integer("0x" code[1]) > 0x1FF)
             throw ValueError("The scan code is outside the supported keyboard range.")
-        if !InStr(modifiers, "^") && !InStr(modifiers, "!") && !InStr(modifiers, "#")
+        if !allowPlainKey && !InStr(modifiers, "^") && !InStr(modifiers, "!") && !InStr(modifiers, "#")
             && !(vk >= 0x70 && vk <= 0x87)
             throw ValueError("Include Ctrl, Alt or Win, or use a function key.")
 
         return modifiers . (sc ? Format("sc{:03X}", sc) : Format("vk{:02X}", vk))
     }
 
-    static ValidateOne(value) {
-        normalized := this.Normalize(value)
+    static ValidateOne(value, allowPlainKey := false) {
+        normalized := this.Normalize(value, allowPlainKey)
         if normalized = ""
             return ""
         ; Keep the GUI accessible and do not intercept common shell/task shortcuts.
@@ -64,19 +77,49 @@ class HotkeySpec {
         return normalized
     }
 
+    static NormalizeMapping(value, isTrigger := false) {
+        value := Trim(value, " `t")
+        if value = ""
+            return ""
+        strokes := StrSplit(RegExReplace(value, "[ `t]+", " "), " ")
+        if strokes.Length > 2
+            throw ValueError("Use one or two key combinations.")
+        for index, stroke in strokes
+            strokes[index] := isTrigger ? this.ValidateOne(stroke, true) : this.Normalize(stroke, true)
+        return strokes.Length = 1 ? strokes[1] : strokes[1] " " strokes[2]
+    }
+
+    static ValidateTrigger(value, isMapping := false) {
+        return isMapping ? this.NormalizeMapping(value, true) : this.ValidateOne(value)
+    }
+
+    static TriggersConflict(left, right) {
+        return left != "" && right != ""
+            && (left = right || InStr(left, right " ") = 1 || InStr(right, left " ") = 1)
+    }
+
     static Validate(values, enabled := 0) {
+        if !IsObject(enabled)
+            enabled := this.EnabledDefaults()
         result := Map()
         seen := Map()
         for action in this.Actions {
-            try key := this.ValidateOne(values[action])
+            try key := this.ValidateTrigger(values[action], this.MappingOutputs.Has(action))
             catch as err
                 throw ValueError(this.Labels[action] ": " err.Message)
-            active := !IsObject(enabled) || enabled[action]
-            if active && key != "" && seen.Has(key)
-                throw ValueError(this.Labels[action] " duplicates " this.Labels[seen[key]] ".")
-            if active && key != ""
-                seen[key] := action
+            if enabled[action] && key != "" {
+                for other, existing in seen {
+                    if this.TriggersConflict(key, existing)
+                        throw ValueError(this.Labels[action] " conflicts with " this.Labels[other] ".")
+                }
+                seen[action] := key
+            }
             result[action] := key
+        }
+        for action, output in this.MappingOutputs {
+            try result[output] := this.NormalizeMapping(values[output])
+            catch as err
+                throw ValueError(this.Labels[action] " action key: " err.Message)
         }
         return result
     }
@@ -87,21 +130,31 @@ class HotkeySpec {
             if !enabled[action]
                 active[action] := ""
         }
+        for action, output in this.MappingOutputs {
+            if active[output] = ""
+                active[action] := ""
+        }
         return active
     }
 
     static Display(value) {
         if value = ""
             return ""
-        try normalized := this.Normalize(value)
+        try normalized := this.NormalizeMapping(value)
         catch
             return value
-        RegExMatch(normalized, "^([\^!+#]*)(.+)$", &match)
+        strokes := StrSplit(normalized, " ")
+        return strokes.Length = 1 ? this.DisplayStroke(strokes[1], " + ")
+            : this.DisplayStroke(strokes[1], "+") ", " this.DisplayStroke(strokes[2], "+")
+    }
+
+    static DisplayStroke(stroke, separator) {
+        RegExMatch(stroke, "^([\^!+#]*)(.+)$", &match)
         text := ""
         for index, label in ["Ctrl", "Alt", "Shift", "Win"] {
             symbol := SubStr("^!+#", index, 1)
             if InStr(match[1], symbol)
-                text .= label " + "
+                text .= label separator
         }
         ; Label the physical number row as 1-0 without changing its scan codes.
         sc := GetKeySC(match[2])
@@ -112,26 +165,29 @@ class HotkeySpec {
         return text . (StrLen(name) = 1 ? StrUpper(name) : name)
     }
 
-    static ModifiersDown() {
-        return (GetKeyState("Ctrl", "P") ? "^" : "")
-            . (GetKeyState("Alt", "P") ? "!" : "")
-            . (GetKeyState("Shift", "P") ? "+" : "")
-            . ((GetKeyState("LWin", "P") || GetKeyState("RWin", "P")) ? "#" : "")
+    static ModifiersDown(pressed) {
+        modifiers := ""
+        for , vk in pressed {
+            if this.IsModifier(vk)
+                modifiers .= this.ModifierSymbols[vk]
+        }
+        return modifiers
     }
 
     static IsModifier(vk) {
-        return vk = 0x10 || vk = 0x11 || vk = 0x12 || vk = 0x5B || vk = 0x5C
-            || (vk >= 0xA0 && vk <= 0xA5)
+        return this.ModifierSymbols.Has(vk)
     }
 
     ; RegisterHotKey detects combinations already registered by Windows/other apps.
     ; Hook-based shortcuts in other utilities cannot be discovered by this API.
     static CheckAvailability(values) {
-        registered := []
+        registered := Map()
         try {
             for index, action in this.Actions {
-                key := values[action]
-                if key = ""
+                if values[action] = ""
+                    continue
+                key := StrSplit(values[action], " ")[1]
+                if registered.Has(key)
                     continue
                 RegExMatch(key, "^([\^!+#]*)(.+)$", &match)
                 modifiers := (InStr(match[1], "!") ? 1 : 0)
@@ -143,10 +199,10 @@ class HotkeySpec {
                     "UInt", modifiers | 0x4000, "UInt", GetKeyVK(match[2]), "Int")
                     throw Error(this.Labels[action] ": " this.Display(key)
                         " is unavailable or already registered by Windows or another application.")
-                registered.Push(id)
+                registered[key] := id
             }
         } finally {
-            for id in registered
+            for , id in registered
                 DllCall("UnregisterHotKey", "Ptr", A_ScriptHwnd, "Int", id)
         }
     }
@@ -158,34 +214,143 @@ class HotkeyBindings {
         this.Current := Map()
         for action in HotkeySpec.Actions
             this.Current[action] := ""
+        this.Chord := 0
+        this.PressedPrefix := ""
+        this.ChordCondition := ObjBindMethod(this, "CanCompleteChord")
+        this.Plan := this.BuildPlan(this.Current)
     }
 
     ; Disable the entire old set before rebinding, so swaps and cleared keys work.
     Replace(values) {
-        previous := this.Current.Clone()
+        previous := this.Plan
+        plan := this.BuildPlan(values)
+        previousCritical := A_IsCritical
+        Critical(true)
         try {
-            this.Disable(previous)
-            for action in HotkeySpec.Actions {
-                if values[action] != ""
-                    Hotkey("$" values[action], this.Callbacks[action], "On I1 T1 S0")
-            }
+            this.CancelChord()
+            this.Configure(previous, false)
+            this.Plan := plan
+            this.Configure(plan, true)
             this.Current := values.Clone()
         } catch as err {
-            this.Disable(values)
-            for action in HotkeySpec.Actions {
-                if previous[action] != ""
-                    Hotkey("$" previous[action], this.Callbacks[action], "On I1 T1 S0")
-            }
+            this.Configure(plan, false)
+            this.Plan := previous
+            this.Configure(previous, true)
             throw err
+        } finally {
+            Critical(previousCritical)
         }
     }
 
-    Disable(values) {
-        for action, key in values {
-            if key != "" {
-                try Hotkey("$" key, "Off")
+    BuildPlan(values) {
+        plan := {Global: Map(), Prefixes: Map(), Suffixes: Map()}
+        for action in HotkeySpec.Actions {
+            key := values[action]
+            if key = ""
+                continue
+            output := HotkeySpec.MappingOutputs.Get(action, "")
+            strokes := StrSplit(key, " ")
+            if strokes.Length = 2 {
+                prefix := strokes[1]
+                suffix := strokes[2]
+                if !plan.Prefixes.Has(prefix) {
+                    plan.Prefixes[prefix] := Map()
+                    plan.Global["$" prefix] := ObjBindMethod(this, "PressPrefix", prefix)
+                    plan.Global["$" prefix " Up"] := ObjBindMethod(this, "StartChord", prefix)
+                }
+                plan.Prefixes[prefix][suffix] := values[output]
+                plan.Suffixes["$" suffix] := ObjBindMethod(this, "CompleteChord", suffix)
+            } else {
+                callback := output = "" ? this.Callbacks[action]
+                    : ObjBindMethod(this, "SendMapping", key, values[output])
+                plan.Global["$" key] := ObjBindMethod(this, "RunAction", callback)
             }
         }
+        return plan
+    }
+
+    Configure(plan, enabled) {
+        for key, callback in plan.Global
+            this.SetHotkey(key, callback, enabled)
+        HotIf(this.ChordCondition)
+        try {
+            for key, callback in plan.Suffixes
+                this.SetHotkey(key, callback, enabled)
+        } finally {
+            HotIf()
+        }
+    }
+
+    SetHotkey(key, callback, enabled) {
+        if enabled
+            Hotkey(key, callback, "On I1 T1 S0")
+        else
+            try Hotkey(key, "Off")
+    }
+
+    RunAction(callback, hotkeyName) {
+        this.CancelChord()
+        callback.Call(hotkeyName)
+    }
+
+    PressPrefix(prefix, *) {
+        this.CancelChord()
+        this.PressedPrefix := prefix
+    }
+
+    StartChord(prefix, *) {
+        if this.PressedPrefix != prefix || !this.Plan.Prefixes.Has(prefix)
+            return
+        this.CancelChord()
+        ; The conditional hotkey consumes a matching second stroke. Any other
+        ; non-modifier key reaches the visible input hook and ends the sequence.
+        hook := InputHook("L0 V I1 T" (HotkeySpec.SequenceTimeout / 1000))
+        hook.KeyOpt("{All}", "E")
+        hook.KeyOpt("{LControl}{RControl}{LAlt}{RAlt}{LShift}{RShift}{LWin}{RWin}", "-E")
+        this.Chord := {Hook: hook, Window: DllCall("GetForegroundWindow", "Ptr"),
+            Outputs: this.Plan.Prefixes[prefix], Consumed: ""}
+        hook.Start()
+    }
+
+    CanCompleteChord(hotkeyName) {
+        chord := this.Chord
+        if !IsObject(chord)
+            return false
+        suffix := SubStr(hotkeyName, 2)
+        if chord.Consumed != ""
+            return chord.Consumed = suffix
+        return chord.Hook.InProgress && chord.Outputs.Has(suffix)
+            && chord.Window = DllCall("GetForegroundWindow", "Ptr")
+    }
+
+    CompleteChord(suffix, *) {
+        if !this.CanCompleteChord("$" suffix)
+            return
+        chord := this.Chord
+        chord.Consumed := suffix
+        chord.Hook.Stop()
+        try this.SendMapping(suffix, chord.Outputs[suffix])
+        finally {
+            if this.Chord = chord
+                this.CancelChord()
+        }
+    }
+
+    CancelChord(*) {
+        chord := this.Chord
+        this.Chord := 0
+        this.PressedPrefix := ""
+        if IsObject(chord)
+            chord.Hook.Stop()
+    }
+
+    SendMapping(trigger, output, *) {
+        SendLevel(0) ; Output must not trigger the app's own hotkeys.
+        for stroke in StrSplit(output, " ") {
+            RegExMatch(stroke, "^([\^!+#]*)(.+)$", &match)
+            SendEvent(match[1] "{" match[2] "}")
+        }
+        KeyWait(RegExReplace(trigger, "^[\^!+#]+"))
     }
 }
 
@@ -200,6 +365,8 @@ class ConfigStore {
         if FileExist(this.Path) {
             for action in HotkeySpec.Actions
                 values[action] := IniRead(this.Path, "Hotkeys", action, values[action])
+            for action, output in HotkeySpec.MappingOutputs
+                values[output] := IniRead(this.Path, "MappingActions", action, values[output])
         }
         return values
     }
@@ -217,7 +384,8 @@ class ConfigStore {
         enabled := HotkeySpec.EnabledDefaults()
         if FileExist(this.Path) {
             for action in HotkeySpec.Actions {
-                value := IniRead(this.Path, "Enabled", action, "1")
+                fallback := enabled[action] ? "1" : "0"
+                value := IniRead(this.Path, "Enabled", action, fallback)
                 if value != "0" && value != "1"
                     throw ValueError(HotkeySpec.Labels[action] ": enabled must be 0 or 1.")
                 enabled[action] := value = "1"
@@ -253,6 +421,8 @@ class ConfigStore {
     Save(values, monitorDirection := 1, enabled := 0, showOnStart := unset, showGreetingOnStart := unset) {
         if monitorDirection != 1 && monitorDirection != -1
             throw ValueError("Monitor direction must be 1 (next) or -1 (previous).")
+        if !IsObject(enabled)
+            enabled := HotkeySpec.EnabledDefaults()
         if !IsSet(showOnStart)
             showOnStart := this.LoadShowOnStart()
         if showOnStart != 0 && showOnStart != 1
@@ -264,9 +434,12 @@ class ConfigStore {
         text := "[Hotkeys]`r`n"
         for action in HotkeySpec.Actions
             text .= action "=" values[action] "`r`n"
+        text .= "`r`n[MappingActions]`r`n"
+        for action, output in HotkeySpec.MappingOutputs
+            text .= action "=" values[output] "`r`n"
         text .= "`r`n[Enabled]`r`n"
         for action in HotkeySpec.Actions
-            text .= action "=" (!IsObject(enabled) || enabled[action] ? "1" : "0") "`r`n"
+            text .= action "=" (enabled[action] ? "1" : "0") "`r`n"
         text .= "`r`n[Monitor]`r`nDirection=" (monitorDirection = 1 ? "Next" : "Previous") "`r`n"
         text .= "`r`n[Interface]`r`nShowOnStart=" (showOnStart ? "1" : "0") "`r`n"
         text .= "ShowGreetingOnStart=" (showGreetingOnStart ? "1" : "0") "`r`n"

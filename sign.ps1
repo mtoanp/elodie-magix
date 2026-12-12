@@ -45,7 +45,7 @@ $certificate = Get-ChildItem -LiteralPath $signingStore -CodeSigningCert |
     Select-Object -First 1
 
 if ($null -eq $certificate) {
-    throw "The private key for the pinned publisher certificate $thumbprint is missing from $signingStore. Run this script from the Windows profile that created the certificate, or import a matching PFX backup."
+    throw "The private key for the pinned publisher certificate $thumbprint is missing from $signingStore. Sign from a Windows profile that still has the key, or import a matching PFX backup."
 }
 
 $stagedPath = Join-Path (Split-Path -Parent $ExePath) ('.sign-' + [guid]::NewGuid().ToString('N') + '.exe')

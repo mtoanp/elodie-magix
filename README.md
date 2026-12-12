@@ -42,7 +42,25 @@ After compiling, close the app and run:
 .\sign.ps1
 ```
 
-This signs `app/Elodie Magix.exe` with the configured code-signing certificate.
+This signs `app/Elodie Magix.exe` using the private key for the publisher
+certificate pinned by the updater. The repository's `mtoanp.cer` contains only
+the public certificate. The signing certificate and key must be available in
+`Cert:\CurrentUser\My` for the Windows account running the script.
+
+The original signing script created the key as non-exportable. If the key is
+missing, sign on the original PC under the Windows profile that still has it.
+If you already have a matching PFX backup, run these commands under the Windows
+account you use to sign.
+
+```powershell
+Import-PfxCertificate -FilePath 'C:\path\to\backup.pfx' `
+    -CertStoreLocation 'Cert:\CurrentUser\My' `
+    -Password (Read-Host 'PFX password' -AsSecureString)
+.\sign.ps1
+```
+
+If the key cannot be recovered, replacing the publisher certificate requires a
+manual upgrade for users whose installed updater pins the original certificate.
 
 ## Releases
 

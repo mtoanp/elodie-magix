@@ -75,6 +75,7 @@ class HotkApp {
         this.ShowGreetingOnStart := false
         this.Capturing := false
         this.Hook := 0
+        this.CaptureTimer := ObjBindMethod(this, "FinishCapture")
         this.Visible := false
         this.ShortcutHint := "Alt + " Chr(0xB2) ": show/hide | Alt + Esc: quit"
         this.CaptureMouseKeys := ["~*LButton", "~*RButton", "~*MButton", "~*XButton1", "~*XButton2"]
@@ -181,46 +182,60 @@ class HotkApp {
         DllCall("SetWindowPos", "Ptr", toolbarBackground.Hwnd, "Ptr", 1,
             "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13) ; HWND_BOTTOM
         this.Fields := Map()
-        this.FieldActions := Map()
+        this.FieldKeys := Map()
         this.EnableButtons := Map()
         this.ClearButtons := Map()
         this.RowBackgrounds := Map()
-        groupColors := ["F8EDF3", "F1EFF9", "EDF6F2"]
+        groupColors := ["F8EDF3", "F1EFF9", "EDF6F2", "F5EFF8"]
         rowSpacing := 38
         groupGap := 12
         firstRowY := 156
+        mappingTitleHeight := 19
         for index, action in HotkeySpec.Actions {
             groupIndex := (index - 1) // 2 + 1
             groupColor := groupColors[groupIndex]
             this.RowBackgrounds[action] := groupColor
             y := firstRowY + (index - 1) * rowSpacing + (groupIndex - 1) * groupGap
-            ; Place each untitled background before its two rows of controls.
-            if Mod(index, 2)
+            output := HotkeySpec.MappingOutputs.Get(action, "")
+            headingHeight := output = "" ? 0 : mappingTitleHeight
+            ; Place the background before the controls in each group.
+            if Mod(index, 2) {
                 groupBackground := this.Window.AddText("x16 y" (y - 8)
                 " w368 h1 +0x4000000 Background" groupColor, "")
-            field := this.Window.AddEdit("x144 y" y " w196 r1 Center ReadOnly BackgroundFFFFFF +0x4000000")
+                if headingHeight {
+                    titleY := y - 4
+                    gear := this.Window.AddText("x24 y" titleY " w14 h16 Center +0x200 Background"
+                        groupColor, Chr(0xE713))
+                    gear.SetFont("s9 c806A8A", "Segoe MDL2 Assets")
+                    title := this.Window.AddText("x42 y" titleY " w298 h16 +0x200 Background"
+                        groupColor, "Custom mapping")
+                    title.SetFont("s9 c806A8A")
+                }
+            }
+            y += headingHeight
+            field := output = "" ? this.AddCaptureField(action, 144, y, 196)
+                : this.AddCaptureField(action, 24, y, 144)
             field.GetPos(, , , &fieldHeight)
             if Mod(index, 2) {
-                groupBackground.Move(, , , rowSpacing + fieldHeight + 16)
+                groupBackground.Move(, , , rowSpacing + fieldHeight + 16 + headingHeight)
                 GuiTheme.RoundPanel(groupBackground)
             }
-            labelWidth := action = "NextMonitor" ? 94 : 112
-            this.Window.AddText("x24 y" y " w" labelWidth " h" fieldHeight
-                " +0x200 Background" groupColor, HotkeySpec.Labels[action])
-            this.Fields[action] := field
-            this.FieldActions[field.Hwnd] := action
+            if output = "" {
+                labelWidth := action = "NextMonitor" ? 94 : 112
+                this.Window.AddText("x24 y" y " w" labelWidth " h" fieldHeight
+                    " +0x200 Background" groupColor, HotkeySpec.Labels[action])
+            } else {
+                arrow := this.Window.AddText("x168 y" y " w28 h" fieldHeight
+                    " Center +0x200 c8863B8 Background" groupColor, Chr(0x2192))
+                arrow.SetFont("s14", "Segoe UI Symbol")
+                this.AddCaptureField(output, 196, y, 144)
+            }
             ; Separate sibling controls stay clickable even when the input is locked.
             enableIcon := this.Window.AddText("x348 y" y " w28 h" fieldHeight
                 " Center +0x200 Background" groupColor, "")
             enableIcon.SetFont("s13", "Segoe MDL2 Assets")
             enableIcon.OnEvent("Click", ObjBindMethod(this, "ToggleActionEnabled", action))
             this.EnableButtons[action] := enableIcon
-            ; A shorter text box lifts the glyph slightly without covering the border.
-            clear := this.Window.AddText("x314 y" (y + 1) " w24 h" (fieldHeight - 6)
-            " Center +0x200 BackgroundFFFFFF cC73B55", Chr(0xD7))
-            clear.SetFont("s22", "Segoe UI")
-            clear.OnEvent("Click", ObjBindMethod(this, "Clear", action))
-            this.ClearButtons[action] := clear
             if action = "NextMonitor" {
                 this.MonitorDirectionButton := this.Window.AddText("x120 y" y
                     " w20 h" fieldHeight " Center +0x200 c8863B8 Background" groupColor, "")
@@ -232,8 +247,9 @@ class HotkApp {
                 DllCall("SetWindowPos", "Ptr", groupBackground.Hwnd, "Ptr", 1,
                     "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13) ; HWND_BOTTOM
         }
-        footerY := firstRowY + 8 + HotkeySpec.Actions.Length * rowSpacing
-            + ((HotkeySpec.Actions.Length - 1) // 2) * groupGap
+        actionCount := HotkeySpec.Actions.Length
+        footerY := firstRowY + 8 + actionCount * rowSpacing + ((actionCount - 1) // 2) * groupGap
+        + mappingTitleHeight
         this.WindowHeight := footerY + 82
         this.Window.AddText("x24 y" footerY " w106 h26 Center +0x200", "Version " AppVersion).SetFont(
             "s9 italic c8054A8", "Segoe UI")
@@ -242,6 +258,8 @@ class HotkApp {
         this.DefaultsButton.SetFont("s10", "Segoe UI Symbol")
         this.DefaultsButton.OnEvent("Click", ObjBindMethod(this, "UseDefaults"))
         this.Window.AddText("x248 y" footerY " w128 h26 Center cB85C7A", "Toan").SetFont("s14", "Segoe Script")
+        this.Window.AddText("x156 y" footerY " w88 h26 Center +0x200 BackgroundTrans", "@2027").SetFont(
+            "s7 cE8B200", "Segoe Script")
         this.CheckUpdatesButton := this.Window.AddButton("x186 y" (footerY + 30) " w28 h28",
         Chr(0xE896))
         this.CheckUpdatesButton.SetFont("s11", "Segoe MDL2 Assets")
@@ -276,6 +294,21 @@ class HotkApp {
             this.Tooltips.Add(this.Fields[action],
                 description (key = "" ? "" : " (" HotkeySpec.Display(key) " by default)"))
         }
+    }
+
+    AddCaptureField(key, x, y, width) {
+        field := this.Window.AddEdit("x" x " y" y " w" width
+            " r1 Center ReadOnly BackgroundFFFFFF +0x4000000")
+        this.Fields[key] := field
+        this.FieldKeys[field.Hwnd] := key
+        field.GetPos(, , , &height)
+        ; A shorter text box lifts the glyph slightly without covering the border.
+        clear := this.Window.AddText("x" (x + width - 26) " y" (y + 1) " w24 h" (height - 6)
+        " Center +0x200 BackgroundFFFFFF cC73B55", Chr(0xD7))
+        clear.SetFont("s22", "Segoe UI")
+        clear.OnEvent("Click", ObjBindMethod(this, "Clear", key))
+        this.ClearButtons[key] := clear
+        return field
     }
 
     Show(*) {
@@ -399,20 +432,32 @@ class HotkApp {
     RefreshFields() {
         for action in HotkeySpec.Actions {
             enabled := this.PendingEnabled[action]
-            background := enabled ? "FFFFFF" : "ECEEF1"
-            this.Fields[action].Value := HotkeySpec.Display(this.Pending[action])
-            this.Fields[action].Enabled := enabled
-            this.Fields[action].Opt("Background" background)
-            this.Fields[action].SetFont("c" (enabled ? "344054" : "98A2B3"))
-            marginPixels := Round(28 * A_ScreenDPI / 96)
-            SendMessage(0x00D3, 3, marginPixels | (marginPixels << 16), this.Fields[action].Hwnd)
+            output := HotkeySpec.MappingOutputs.Get(action, "")
+            if output = ""
+                this.RefreshField(action, enabled)
+            else {
+                this.RefreshField(action, enabled, 4)
+                this.RefreshField(output, enabled, 4)
+            }
             enableIcon := this.EnableButtons[action]
             enableIcon.Text := Chr(0xE73E) ; Check mark in the built-in Windows icon font.
             enableIcon.SetFont("s13 bold c" (enabled ? "358A5B" : "98A2B3"), "Segoe MDL2 Assets")
             enableIcon.Opt("Background" this.RowBackgrounds[action])
-            this.ClearButtons[action].Opt("Background" background)
-            this.RaiseOverlay(this.ClearButtons[action])
         }
+    }
+
+    RefreshField(key, enabled, leftMargin := 28) {
+        field := this.Fields[key]
+        background := enabled ? "FFFFFF" : "ECEEF1"
+        field.Value := HotkeySpec.Display(this.Pending[key])
+        field.Enabled := enabled
+        field.Opt("Background" background)
+        field.SetFont("c" (enabled ? "344054" : "98A2B3"))
+        leftPixels := Round(leftMargin * A_ScreenDPI / 96)
+        rightPixels := Round(28 * A_ScreenDPI / 96)
+        SendMessage(0x00D3, 3, leftPixels | (rightPixels << 16), field.Hwnd)
+        this.ClearButtons[key].Opt("Background" background)
+        this.RaiseOverlay(this.ClearButtons[key])
     }
 
     RaiseOverlay(control) {
@@ -473,9 +518,12 @@ class HotkApp {
     HasUnsavedChanges() {
         if this.PendingMonitorDirection != this.SavedMonitorDirection
             return true
-        for action in HotkeySpec.Actions {
-            if this.Pending[action] != this.Saved[action]
-                || this.PendingEnabled[action] != this.SavedEnabled[action]
+        for key, value in this.Pending {
+            if value != this.Saved[key]
+                return true
+        }
+        for action, enabled in this.PendingEnabled {
+            if enabled != this.SavedEnabled[action]
                 return true
         }
         return false
@@ -506,10 +554,10 @@ class HotkApp {
             MsgBox(this.StatusDetails, this.Window.Title, 16)
     }
 
-    Clear(action, *) {
+    Clear(fieldKey, *) {
         if this.Capturing
             this.StopCapture()
-        this.Pending[action] := ""
+        this.Pending[fieldKey] := ""
         this.RefreshFields()
         this.SetStatus("Cleared")
     }
@@ -557,27 +605,31 @@ class HotkApp {
         }
     }
 
-    BeginCapture(action, *) {
-        if !this.PendingEnabled[action]
+    BeginCapture(fieldKey, *) {
+        if !this.Fields[fieldKey].Enabled
             return
         if this.Capturing {
-            if this.CaptureAction = action
+            if this.CaptureField = fieldKey
                 return
             this.StopCapture()
         }
+        this.Bindings.CancelChord()
         this.Capturing := true
-        this.CaptureAction := action
+        this.CaptureField := fieldKey
+        this.CaptureSequence := !this.PendingEnabled.Has(fieldKey) || HotkeySpec.MappingOutputs.Has(fieldKey)
+        this.CaptureFirst := ""
+        this.CaptureStrokeKey := ""
         this.CaptureResult := ""
         this.CaptureCancelled := false
         this.Pressed := Map()
         for name in ["LControl", "RControl", "LAlt", "RAlt", "LShift", "RShift", "LWin", "RWin"] {
             if GetKeyState(name, "P")
-                this.Pressed[Format("sc{:03X}", GetKeySC(name))] := true
+                this.Pressed[Format("sc{:03X}", GetKeySC(name))] := GetKeyVK(name)
         }
-        this.Fields[action].Value := "Press a shortcut..."
-        this.Fields[action].SetFont("cC25478")
+        this.Fields[fieldKey].Value := "Press a shortcut..."
+        this.Fields[fieldKey].SetFont("cC25478")
         if this.Visible
-            this.Fields[action].Focus()
+            this.Fields[fieldKey].Focus()
         this.SaveButton.Enabled := false
         this.DefaultsButton.Enabled := false
         this.SetStatus("Press keys; Esc cancels")
@@ -606,7 +658,7 @@ class HotkApp {
         if !this.Capturing || hook != this.Hook
             return
         token := sc ? Format("sc{:03X}", sc) : Format("vk{:02X}", vk)
-        this.Pressed[token] := true
+        this.Pressed[token] := vk
         if HotkeySpec.IsModifier(vk) {
             if vk = 0x12 || vk = 0xA4 || vk = 0xA5 || vk = 0x5B || vk = 0x5C
                 this.MaskMenu()
@@ -614,11 +666,14 @@ class HotkApp {
         }
         if this.CaptureResult != "" || this.CaptureCancelled
             return
-        modifiers := HotkeySpec.ModifiersDown()
+        SetTimer(this.CaptureTimer, 0)
+        modifiers := HotkeySpec.ModifiersDown(this.Pressed)
         if vk = 0x1B && modifiers = ""
             this.CaptureCancelled := true
-        else
+        else {
+            this.CaptureStrokeKey := token
             this.CaptureResult := modifiers . token
+        }
         this.SetStatus("Release all keys")
     }
 
@@ -628,10 +683,26 @@ class HotkApp {
         token := sc ? Format("sc{:03X}", sc) : Format("vk{:02X}", vk)
         if this.Pressed.Has(token)
             this.Pressed.Delete(token)
+        if this.CaptureSequence && this.CaptureFirst = "" && this.CaptureResult != ""
+            && token = this.CaptureStrokeKey {
+            this.CaptureFirst := this.CaptureResult
+            this.CaptureResult := ""
+            this.Fields[this.CaptureField].Value := HotkeySpec.Display(this.CaptureFirst) ", ..."
+            this.SetStatus("Next keys or wait")
+            hook.Timeout := 10
+            SetTimer(this.CaptureTimer, -HotkeySpec.SequenceTimeout)
+            return
+        }
         if this.Pressed.Count || (this.CaptureResult = "" && !this.CaptureCancelled)
             return
-        action := this.CaptureAction
-        value := this.CaptureResult
+        this.FinishCapture()
+    }
+
+    FinishCapture() {
+        if !this.Capturing
+            return
+        fieldKey := this.CaptureField
+        value := Trim(this.CaptureFirst " " this.CaptureResult)
         cancelled := this.CaptureCancelled
         this.StopCapture()
         if cancelled {
@@ -639,19 +710,21 @@ class HotkApp {
             return
         }
         try {
-            key := HotkeySpec.ValidateOne(value)
-            for other in HotkeySpec.Actions {
-                if other = action
-                    continue
-                if !this.PendingEnabled[other]
-                    continue
-                try existing := HotkeySpec.Normalize(this.Pending[other])
-                catch
-                    continue
-                if key = existing
-                    throw ValueError("That shortcut is already assigned to " HotkeySpec.Labels[other] ".")
+            if this.PendingEnabled.Has(fieldKey) {
+                key := HotkeySpec.ValidateTrigger(value, this.CaptureSequence)
+                for other in HotkeySpec.Actions {
+                    if other = fieldKey || !this.PendingEnabled[fieldKey] || !this.PendingEnabled[other]
+                        continue
+                    try existing := HotkeySpec.NormalizeMapping(this.Pending[other])
+                    catch
+                        continue
+                    if HotkeySpec.TriggersConflict(key, existing)
+                        throw ValueError("That shortcut conflicts with " HotkeySpec.Labels[other] ".")
+                }
+            } else {
+                key := HotkeySpec.NormalizeMapping(value)
             }
-            this.Pending[action] := key
+            this.Pending[fieldKey] := key
             this.RefreshFields()
             this.SetStatus("Captured")
         } catch as err {
@@ -675,6 +748,7 @@ class HotkApp {
 
     StopCapture() {
         this.Capturing := false
+        SetTimer(this.CaptureTimer, 0)
         hook := this.Hook
         this.Hook := 0
         if IsObject(hook)
@@ -692,8 +766,8 @@ class HotkApp {
         ; Read-only Edit controls have no Click event. Monitor mouse-down so an
         ; already-focused field can also start capture again after a shortcut.
         this.CancelCaptureOutside(hwnd)
-        if message = 0x0201 && this.FieldActions.Has(hwnd)
-            this.BeginCapture(this.FieldActions[hwnd])
+        if message = 0x0201 && this.FieldKeys.Has(hwnd)
+            this.BeginCapture(this.FieldKeys[hwnd])
     }
 
     OnCaptureMouseClick(*) {
@@ -704,9 +778,14 @@ class HotkApp {
     }
 
     CancelCaptureOutside(hwnd) {
-        if this.Capturing && hwnd != this.Fields[this.CaptureAction].Hwnd {
-            this.StopCapture()
-            this.HideStatus()
+        if this.Capturing && hwnd != this.Fields[this.CaptureField].Hwnd {
+            if this.FieldKeys.Has(hwnd) && this.CaptureFirst != "" && this.CaptureResult = ""
+            && !this.CaptureCancelled
+                this.FinishCapture()
+            else {
+                this.StopCapture()
+                this.HideStatus()
+            }
         }
     }
 
@@ -772,6 +851,7 @@ class HotkApp {
     OnExit(*) {
         this.Starter.Close()
         this.Updater.Shutdown()
+        this.Bindings.CancelChord()
         if this.Capturing
             this.StopCapture()
         this.Feedback.Stop()
