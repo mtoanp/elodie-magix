@@ -7,6 +7,7 @@
 ;@Ahk2Exe-Obey U_Metadata, #Include %A_ScriptDir%\lib\BuildMetadata.ahk`nLoadCompilerMetadata(), 9
 ; Obey supports at most nine extra results; capture the API URL separately.
 ;@Ahk2Exe-Obey U_ReleaseApi, #Include %A_ScriptDir%\lib\BuildMetadata.ahk`nLoadCompilerMetadata()
+;@Ahk2Exe-Obey U_StarterBg, #Include %A_ScriptDir%\lib\BuildMetadata.ahk`nLoadCompilerStarterBackground()
 ;@Ahk2Exe-ExeName %A_ScriptDir%\app\Elodie Magix.exe
 ;@Ahk2Exe-SetMainIcon %U_Metadata%
 ;@Ahk2Exe-SetName %U_Metadata1%
@@ -19,6 +20,8 @@
 ;@Ahk2Exe-Set HeaderTitle, %U_Metadata8%
 ;@Ahk2Exe-Set HeaderSubtitle, %U_Metadata9%
 ;@Ahk2Exe-Set ReleaseApi, %U_ReleaseApi%
+;@Ahk2Exe-AddResource app.ini, MAGIX_APP_INI
+;@Ahk2Exe-AddResource *10 %U_StarterBg%, MAGIX_STARTER_BG
 
 #Include %A_LineFile%\..\lib\Hotkeys.ahk
 #Include %A_LineFile%\..\lib\MonitorMover.ahk
@@ -28,6 +31,7 @@
 #Include %A_LineFile%\..\lib\WindowFeedback.ahk
 #Include %A_LineFile%\..\lib\GuiTheme.ahk
 #Include %A_LineFile%\..\lib\StartupManager.ahk
+#Include %A_LineFile%\..\lib\StartupGreeting.ahk
 #Include %A_LineFile%\..\lib\ControlTooltips.ahk
 #Include %A_LineFile%\..\lib\BuildMetadata.ahk
 #Include %A_LineFile%\..\lib\AppUpdater.ahk
@@ -43,7 +47,13 @@ if A_IsCompiled || A_LineFile = A_ScriptFullPath {
 
 class HotkApp {
     __New(configPath := A_ScriptDir "\config.ini") {
-        this.Store := ConfigStore(configPath)
+        appIni := ReadAppIni()
+        this.DefaultKeys := HotkeySpec.Defaults(ReadIniSection(appIni, "DefaultKey"))
+        this.Starter := StartupGreeting(ReadIniSection(appIni, "Starter"))
+        this.StartupMessages := []
+        for , message in ReadIniSection(appIni, "Message")
+            this.StartupMessages.Push(message)
+        this.Store := ConfigStore(configPath, this.DefaultKeys)
         this.Startup := StartupManager()
         this.Desktops := DesktopCycler()
         this.Feedback := WindowFeedback()
@@ -54,7 +64,7 @@ class HotkApp {
             "SwapMonitors", ObjBindMethod(this, "SwapMonitors"),
             "ToggleAllDesktops", ObjBindMethod(this, "ToggleAllDesktops"),
             "ToggleSecondScreen", ObjBindMethod(this, "ToggleSecondScreen")))
-        this.Pending := HotkeySpec.Defaults()
+        this.Pending := this.DefaultKeys.Clone()
         this.PendingEnabled := HotkeySpec.EnabledDefaults()
         this.MonitorDirection := 1
         this.PendingMonitorDirection := 1
@@ -62,6 +72,7 @@ class HotkApp {
         this.SavedEnabled := this.PendingEnabled.Clone()
         this.SavedMonitorDirection := this.MonitorDirection
         this.ShowOnStart := true
+        this.ShowGreetingOnStart := false
         this.Capturing := false
         this.Hook := 0
         this.Visible := false
@@ -92,11 +103,14 @@ class HotkApp {
             OnMessage(message, this.FieldClickCallback)
         OnExit(ObjBindMethod(this, "OnExit"))
         this.LoadConfiguration()
+        if this.ShowGreetingOnStart
+            this.ShowTodayMessage()
     }
 
     LoadConfiguration() {
         try {
             this.ShowOnStart := this.Store.LoadShowOnStart()
+            this.ShowGreetingOnStart := this.Store.LoadShowGreetingOnStart()
             this.Pending := this.Store.Load()
             this.PendingEnabled := this.Store.LoadEnabled()
             this.PendingMonitorDirection := this.Store.LoadMonitorDirection()
@@ -119,6 +133,7 @@ class HotkApp {
         this.RefreshFields()
         this.RefreshMonitorDirection()
         this.RefreshShowOnStartButton()
+        this.RefreshStartupGreetingButton()
         if this.ShowOnStart && !this.Visible
             this.Show()
     }
@@ -150,11 +165,14 @@ class HotkApp {
         this.ShowOnStartButton := this.Window.AddText("x84 y110 w24 h24 Center +0x200 Background"
             this.ToolbarColor, Chr(0xE890))
         this.ShowOnStartButton.OnEvent("Click", ObjBindMethod(this, "ToggleShowOnStart"))
+        this.StartupGreetingButton := this.Window.AddText("x114 y110 w24 h24 Center +0x200 Background"
+            this.ToolbarColor, Chr(0x2665))
+        this.StartupGreetingButton.OnEvent("Click", ObjBindMethod(this, "ToggleStartupGreeting"))
         ; SS_NOTIFY allows hover tracking; this label deliberately has no click action.
-        this.ShortcutInfo := this.Window.AddText("x114 y110 w24 h24 Center +0x300 c8863B8 Background"
+        this.ShortcutInfo := this.Window.AddText("x144 y110 w24 h24 Center +0x300 c8863B8 Background"
             this.ToolbarColor, "!")
         this.ShortcutInfo.SetFont("s14 bold", "Segoe UI")
-        this.Status := this.Window.AddButton("x148 y108 w228 h26 -Tabstop", "")
+        this.Status := this.Window.AddButton("x178 y108 w198 h26 -Tabstop", "")
         this.Status.SetFont("s9", "Segoe UI")
         this.Status.OnEvent("Click", ObjBindMethod(this, "ShowStatusDetails"))
         this.StatusIsError := false
@@ -242,18 +260,22 @@ class HotkApp {
         this.RefreshMonitorDirection()
         this.RefreshStartupButton()
         this.RefreshShowOnStartButton()
+        this.RefreshStartupGreetingButton()
         this.Tooltips := ControlTooltips(this.Window, 1000)
         this.Tooltips.Add(this.TaskViewButton, "Open Task View (Win + Tab)")
         this.Tooltips.Add(this.StartupButton, "Start Magix with Windows")
         this.Tooltips.Add(this.ShowOnStartButton, "Show settings when Magix starts")
+        this.Tooltips.Add(this.StartupGreetingButton, "Show today's message when Magix starts")
         this.Tooltips.Add(this.CheckUpdatesButton, "Check for updates")
         this.Tooltips.Add(this.ShortcutInfo, "Alt + " Chr(0xB2) ": show/hide UI`nAlt + Esc: quit")
-        this.Tooltips.Add(this.Fields["SwapMonitors"],
-            "Exchange the focused monitor's windows with the next monitor (Alt + 4 by default)")
-        this.Tooltips.Add(this.Fields["ToggleAllDesktops"],
-            "Pin/unpin the active window on all desktops (Alt + 5 by default)")
-        this.Tooltips.Add(this.Fields["ToggleSecondScreen"],
-            "Toggle Extend / PC screen only (Alt + 6 by default)")
+        for action, description in Map(
+            "SwapMonitors", "Exchange the focused monitor's windows with the next monitor",
+            "ToggleAllDesktops", "Pin/unpin the active window on all desktops",
+            "ToggleSecondScreen", "Toggle Extend / PC screen only") {
+            key := this.DefaultKeys[action]
+            this.Tooltips.Add(this.Fields[action],
+                description (key = "" ? "" : " (" HotkeySpec.Display(key) " by default)"))
+        }
     }
 
     Show(*) {
@@ -324,6 +346,8 @@ class HotkApp {
     ToggleShowOnStart(*) {
         if this.Capturing
             this.StopCapture()
+        previousCritical := A_IsCritical
+        Critical(true)
         try {
             enabled := !this.ShowOnStart
             this.Store.SetShowOnStart(enabled)
@@ -332,7 +356,44 @@ class HotkApp {
             this.SetStatus(enabled ? "Show UI on launch" : "Start in background")
         } catch as err {
             this.SetStatus("UI startup update failed", true, err.Message)
+        } finally {
+            Critical(previousCritical)
         }
+    }
+
+    RefreshStartupGreetingButton() {
+        this.StartupGreetingButton.SetFont("s15 c" (this.ShowGreetingOnStart ? "C25478" : "98A2B3"),
+        "Segoe UI Symbol")
+    }
+
+    ToggleStartupGreeting(*) {
+        if this.Capturing
+            this.StopCapture()
+        previousCritical := A_IsCritical
+        Critical(true)
+        try {
+            enabled := !this.ShowGreetingOnStart
+            this.Store.SetShowGreetingOnStart(enabled)
+            this.ShowGreetingOnStart := enabled
+            this.RefreshStartupGreetingButton()
+            this.SetStatus(enabled ? "Today msgs on" : "Today msgs off")
+            if enabled
+                this.ShowTodayMessage()
+            else
+                this.Starter.Close()
+        } catch as err {
+            this.SetStatus("Today msgs toggle failed", true, err.Message)
+        } finally {
+            Critical(previousCritical)
+        }
+    }
+
+    ShowTodayMessage() {
+        if !this.StartupMessages.Length
+            return
+        try this.Starter.Show(this.StartupMessages[Random(1, this.StartupMessages.Length)])
+        catch as err
+            this.SetStatus("Today msgs display failed", true, err.Message)
     }
 
     RefreshFields() {
@@ -454,7 +515,11 @@ class HotkApp {
     }
 
     UseDefaults(*) {
-        this.Pending := HotkeySpec.Validate(HotkeySpec.Defaults())
+        try this.Pending := HotkeySpec.Validate(this.DefaultKeys)
+        catch as err {
+            this.SetStatus("Invalid default shortcuts", true, err.Message)
+            return
+        }
         this.PendingEnabled := HotkeySpec.EnabledDefaults()
         this.PendingMonitorDirection := 1
         this.RefreshFields()
@@ -705,6 +770,7 @@ class HotkApp {
     }
 
     OnExit(*) {
+        this.Starter.Close()
         this.Updater.Shutdown()
         if this.Capturing
             this.StopCapture()

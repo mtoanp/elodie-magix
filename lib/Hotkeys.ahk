@@ -8,11 +8,11 @@ class HotkeySpec {
         "SwapMonitors", "Swap Monitors", "ToggleAllDesktops", "Pin Window",
         "ToggleSecondScreen", "Second Screen")
 
-    static Defaults() {
-        ; Physical French AZERTY number-row keys: & é " ' ( - (without Shift).
-        ; Keep the former A/Z actions in the same left-to-right order.
-        return Map("NextDesktop", "!sc003", "PreviousDesktop", "!sc002", "NextMonitor", "!sc004",
-            "SwapMonitors", "!sc005", "ToggleAllDesktops", "!sc006", "ToggleSecondScreen", "!sc007")
+    static Defaults(settings) {
+        defaults := Map()
+        for action in this.Actions
+            defaults[action] := settings.Get(action, "")
+        return defaults
     }
 
     static EnabledDefaults() {
@@ -55,7 +55,7 @@ class HotkeySpec {
         if normalized = ""
             return ""
         ; Keep the GUI accessible and do not intercept common shell/task shortcuts.
-        for reserved in ["^sc029", "#^Right", "#^Left", "#^d", "#^F4",
+        for reserved in ["!sc029", "^sc029", "#^Right", "#^Left", "#^d", "#^F4",
             "^!Delete", "^Escape", "^+Escape", "!Tab", "!+Tab", "!Escape",
             "!+Escape", "!F4", "#l", "#Tab", "#d", "#e", "#r", "#Space"] {
             if normalized = this.Normalize(reserved)
@@ -190,12 +190,13 @@ class HotkeyBindings {
 }
 
 class ConfigStore {
-    __New(path) {
+    __New(path, defaultKeys) {
         this.Path := path
+        this.DefaultKeys := defaultKeys
     }
 
     Load() {
-        values := HotkeySpec.Defaults()
+        values := this.DefaultKeys.Clone()
         if FileExist(this.Path) {
             for action in HotkeySpec.Actions
                 values[action] := IniRead(this.Path, "Hotkeys", action, values[action])
@@ -226,9 +227,17 @@ class ConfigStore {
     }
 
     LoadShowOnStart() {
-        value := FileExist(this.Path) ? IniRead(this.Path, "Interface", "ShowOnStart", "1") : "1"
+        return this.LoadInterfaceFlag("ShowOnStart", "1")
+    }
+
+    LoadShowGreetingOnStart() {
+        return this.LoadInterfaceFlag("ShowGreetingOnStart", "0")
+    }
+
+    LoadInterfaceFlag(key, fallback) {
+        value := FileExist(this.Path) ? IniRead(this.Path, "Interface", key, fallback) : fallback
         if value != "0" && value != "1"
-            throw ValueError("ShowOnStart must be 0 or 1.")
+            throw ValueError(key " must be 0 or 1.")
         return value = "1"
     }
 
@@ -237,13 +246,21 @@ class ConfigStore {
         this.Save(this.Load(), this.LoadMonitorDirection(), this.LoadEnabled(), enabled)
     }
 
-    Save(values, monitorDirection := 1, enabled := 0, showOnStart := unset) {
+    SetShowGreetingOnStart(enabled) {
+        this.Save(this.Load(), this.LoadMonitorDirection(), this.LoadEnabled(), , enabled)
+    }
+
+    Save(values, monitorDirection := 1, enabled := 0, showOnStart := unset, showGreetingOnStart := unset) {
         if monitorDirection != 1 && monitorDirection != -1
             throw ValueError("Monitor direction must be 1 (next) or -1 (previous).")
         if !IsSet(showOnStart)
             showOnStart := this.LoadShowOnStart()
         if showOnStart != 0 && showOnStart != 1
             throw ValueError("ShowOnStart must be 0 or 1.")
+        if !IsSet(showGreetingOnStart)
+            showGreetingOnStart := this.LoadShowGreetingOnStart()
+        if showGreetingOnStart != 0 && showGreetingOnStart != 1
+            throw ValueError("ShowGreetingOnStart must be 0 or 1.")
         text := "[Hotkeys]`r`n"
         for action in HotkeySpec.Actions
             text .= action "=" values[action] "`r`n"
@@ -252,6 +269,7 @@ class ConfigStore {
             text .= action "=" (!IsObject(enabled) || enabled[action] ? "1" : "0") "`r`n"
         text .= "`r`n[Monitor]`r`nDirection=" (monitorDirection = 1 ? "Next" : "Previous") "`r`n"
         text .= "`r`n[Interface]`r`nShowOnStart=" (showOnStart ? "1" : "0") "`r`n"
+        text .= "ShowGreetingOnStart=" (showGreetingOnStart ? "1" : "0") "`r`n"
         temporaryPath := this.Path "." DllCall("GetCurrentProcessId", "UInt") ".tmp"
         try {
             stream := FileOpen(temporaryPath, "w", "UTF-8-RAW")
