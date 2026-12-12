@@ -3,6 +3,7 @@
 config.ini
 app/
 tests/.work-*/
+example/
 
 # Generated public signing certificate
 # /mtoanp.cer

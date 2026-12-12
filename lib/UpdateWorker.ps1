@@ -6,7 +6,8 @@ param(
     [string]$Target,
     [string]$CurrentVersion,
     [string]$ReleaseApi,
-    [int]$OriginalPid
+    [int]$OriginalPid,
+    [switch]$SkipPublisherSignature
 )
 
 Set-StrictMode -Version Latest
@@ -184,7 +185,9 @@ function Assert-UpdateExecutable([string]$Path, $Release, [string]$Target, [stri
     if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ine $Release.Asset.digest.Substring(7)) {
         throw 'The executable SHA-256 checksum does not match GitHub. Nothing was installed.'
     }
-    Assert-PublisherSignature $Path
+    if (-not $SkipPublisherSignature) {
+        Assert-PublisherSignature $Path
+    }
     if ((Get-PeMachine $Path) -ne (Get-PeMachine $Target)) { throw 'The executable architecture does not match this application.' }
     $downloadInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
     $targetInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($Target)

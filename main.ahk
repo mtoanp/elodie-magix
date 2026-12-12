@@ -82,7 +82,8 @@ class HotkApp {
         this.MouseMessages := [0x0201, 0x0204, 0x0207, 0x020B, 0x00A1, 0x00A4, 0x00A7, 0x00AB]
         this.CaptureClickCallback := ObjBindMethod(this, "OnCaptureMouseClick")
         this.BuildGui()
-        this.Updater := AppUpdater(this)
+        release := ReadIniSection(appIni, "Release")
+        this.Updater := AppUpdater(this, release.Get("VerifyPublisherSignature", "true") != "false")
     }
 
     Start() {

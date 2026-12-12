@@ -3,7 +3,7 @@
 ; UI and process orchestration stay in AHK. Windows PowerShell 5.1 performs
 ; network, Authenticode and transactional file operations off the GUI thread.
 class AppUpdater {
-    __New(app) {
+    __New(app, verifyPublisherSignature := true) {
         ; Windows may retain a replaced, loaded image until its instance exits.
         ; Remove only its own temporary image names on the next normal launch.
         if A_IsCompiled {
@@ -11,6 +11,7 @@ class AppUpdater {
                 try FileDelete(A_LoopFileFullPath)
         }
         this.App := app
+        this.VerifyPublisherSignature := verifyPublisherSignature
         this.Busy := false
         this.WorkerPid := 0
         this.WorkerHandle := 0
@@ -94,6 +95,7 @@ class AppUpdater {
         . " -Mode " mode " -Directory " this.Quote(this.Directory)
         . " -Target " this.Quote(A_ScriptFullPath) " -CurrentVersion " this.Quote(this.CurrentVersion)
         . " -ReleaseApi " this.Quote(GetAppReleaseApi())
+        . (this.VerifyPublisherSignature ? "" : " -SkipPublisherSignature")
         . " -OriginalPid " DllCall("GetCurrentProcessId", "UInt")
         this.WorkerStarted := A_TickCount
         this.Phase := mode
@@ -151,7 +153,7 @@ class AppUpdater {
                     this.Progress.Value := percent
                     this.ProgressText.Text := "Downloading update... " percent "%"
                 } else if state = "verifying" {
-                    this.ProgressText.Text := "Verifying checksum, publisher signature and executable version..."
+                    this.ProgressText.Text := "Verifying the update executable..."
                 } else if state = "installing" {
                     this.ProgressText.Text := "Installing update..."
                 } else if state = "complete" {
