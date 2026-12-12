@@ -77,7 +77,7 @@ class HotkApp {
         this.Hook := 0
         this.CaptureTimer := ObjBindMethod(this, "FinishCapture")
         this.Visible := false
-        this.ShortcutHint := "Alt + " Chr(0xB2) ": show/hide | Alt + Esc: quit"
+        this.ShortcutHints := ["Alt + " Chr(0xB2) ": show/hide", "Alt + Esc: quit"]
         this.CaptureMouseKeys := ["~*LButton", "~*RButton", "~*MButton", "~*XButton1", "~*XButton2"]
         this.MouseMessages := [0x0201, 0x0204, 0x0207, 0x020B, 0x00A1, 0x00A4, 0x00A7, 0x00AB]
         this.CaptureClickCallback := ObjBindMethod(this, "OnCaptureMouseClick")
@@ -196,6 +196,7 @@ class HotkApp {
         this.Status.OnEvent("Click", ObjBindMethod(this, "ShowStatusDetails"))
         this.StatusIsError := false
         this.StatusDetails := ""
+        this.StatusTone := "idle"
         GuiTheme.RoundPanel(toolbarBackground)
         DllCall("SetWindowPos", "Ptr", toolbarBackground.Hwnd, "Ptr", 1,
             "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13) ; HWND_BOTTOM
@@ -309,7 +310,7 @@ class HotkApp {
         this.Tooltips.Add(this.StartupGreetingButton, "Show today's message when Magix starts")
         this.Tooltips.Add(this.CheckUpdatesButton, "Check for updates")
         this.Tooltips.Add(this.AddMappingButton, "Add custom mapping")
-        this.Tooltips.Add(this.ShortcutInfo, "Alt + " Chr(0xB2) ": show/hide UI`nAlt + Esc: quit")
+        this.Tooltips.Add(this.ShortcutInfo, this.ShortcutHints[1] "`n" this.ShortcutHints[2])
         for action, description in Map(
             "SwapMonitors", "Exchange the focused monitor's windows with the next monitor",
             "ToggleAllDesktops", "Pin/unpin the active window on all desktops",
@@ -489,7 +490,7 @@ class HotkApp {
         this.PendingEnabled.Delete(action)
         this.LayoutMappings()
         this.RefreshFields()
-        this.SetStatus("Mapping removed")
+        this.SetSuccess("Mapping removed")
     }
 
     Show(*) {
@@ -546,7 +547,7 @@ class HotkApp {
             enabled := !this.Startup.IsEnabled()
             this.Startup.SetEnabled(enabled)
             this.RefreshStartupButton()
-            this.SetStatus(enabled ? "Starts with Windows" : "Windows startup off")
+            this.SetSuccess(enabled ? "Starts with Windows" : "Windows startup off")
         } catch as err {
             this.RefreshStartupButton()
             this.SetStatus("Startup update failed", true, err.Message)
@@ -567,7 +568,7 @@ class HotkApp {
             this.Store.SetShowOnStart(enabled)
             this.ShowOnStart := enabled
             this.RefreshShowOnStartButton()
-            this.SetStatus(enabled ? "Show UI on launch" : "Start in background")
+            this.SetSuccess(enabled ? "Show UI on launch" : "Start in background")
         } catch as err {
             this.SetStatus("UI startup update failed", true, err.Message)
         } finally {
@@ -590,7 +591,7 @@ class HotkApp {
             this.Store.SetShowGreetingOnStart(enabled)
             this.ShowGreetingOnStart := enabled
             this.RefreshStartupGreetingButton()
-            this.SetStatus(enabled ? "Today msgs on" : "Today msgs off")
+            this.SetSuccess(enabled ? "Today msgs on" : "Today msgs off")
             if enabled
                 this.ShowTodayMessage()
             else
@@ -660,7 +661,7 @@ class HotkApp {
         }
         this.PendingEnabled := enabled
         this.RefreshFields()
-        this.SetStatus(enabled[action] ? "Enabled" : "Disabled")
+        this.SetSuccess(enabled[action] ? "Enabled" : "Disabled")
     }
 
     RefreshMonitorDirection() {
@@ -672,12 +673,13 @@ class HotkApp {
             this.StopCapture()
         this.PendingMonitorDirection := -this.PendingMonitorDirection
         this.RefreshMonitorDirection()
-        this.SetStatus((this.PendingMonitorDirection = 1 ? "Next" : "Prev") " monitor")
+        this.SetSuccess((this.PendingMonitorDirection = 1 ? "Next" : "Prev") " monitor")
     }
 
-    SetStatus(message, isError := false, details := "") {
+    SetStatus(message, isError := false, details := "", tone := "guide") {
+        this.StatusTone := isError ? "error" : (message = "" ? "idle" : tone)
         if message = ""
-            message := this.ShortcutHint
+            message := this.ShortcutHints[1] " | " this.ShortcutHints[2]
         this.StatusIsError := isError
         this.StatusDetails := details
         this.Status.Text := message . (isError && details != "" ? " " Chr(0x24D8) : "")
@@ -686,9 +688,14 @@ class HotkApp {
         this.RefreshSettingsButtons()
     }
 
+    SetSuccess(message) {
+        this.SetStatus(message, , , "success")
+    }
+
     HideStatus() {
         this.StatusIsError := false
         this.StatusDetails := ""
+        this.StatusTone := "idle"
         this.Status.Text := ""
         this.Status.Visible := false
         DllCall("RedrawWindow", "Ptr", this.Status.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x101)
@@ -728,7 +735,7 @@ class HotkApp {
     }
 
     DrawStatus(button, notification) {
-        return GuiTheme.DrawStatus(button, notification, this.StatusIsError, this.ToolbarColor)
+        return GuiTheme.DrawStatus(button, notification, this.StatusTone, this.ToolbarColor, this.ShortcutHints)
     }
 
     RefreshSettingsButtons() {
@@ -749,7 +756,7 @@ class HotkApp {
             this.StopCapture()
         this.Pending[fieldKey] := ""
         this.RefreshFields()
-        this.SetStatus("Cleared")
+        this.SetSuccess("Cleared")
     }
 
     UseDefaults(*) {
@@ -763,7 +770,7 @@ class HotkApp {
         this.LayoutMappings()
         this.RefreshFields()
         this.RefreshMonitorDirection()
-        this.SetStatus("Defaults selected")
+        this.SetSuccess("Defaults selected")
     }
 
     Apply(*) {
@@ -788,7 +795,7 @@ class HotkApp {
             this.MonitorDirection := this.PendingMonitorDirection
             this.SavedMonitorDirection := this.MonitorDirection
             this.RefreshFields()
-            this.SetStatus(settings.Enabled.Count = this.PendingEnabled.Count ? "Saved" : "Saved complete settings")
+            this.SetSuccess(settings.Enabled.Count = this.PendingEnabled.Count ? "Saved" : "Saved complete settings")
             return true
         } catch as err {
             this.SetStatus("Save failed", true, err.Message)
@@ -918,7 +925,7 @@ class HotkApp {
             }
             this.Pending[fieldKey] := key
             this.RefreshFields()
-            this.SetStatus("Captured")
+            this.SetSuccess("Captured")
         } catch as err {
             this.SetStatus("Shortcut rejected", true, err.Message)
         }
@@ -1030,7 +1037,7 @@ class HotkApp {
             return
         try {
             enabled := DisplayProjection.Toggle()
-            this.SetStatus(enabled ? "Second screen enabled" : "PC screen only")
+            this.SetSuccess(enabled ? "Second screen enabled" : "PC screen only")
         } catch as err {
             this.SetStatus("Display switch failed", true, err.Message)
             TrayTip(err.Message, "Magix - Could not switch displays", 3)

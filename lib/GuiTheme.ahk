@@ -48,6 +48,10 @@ class GuiTheme {
         Border: 0xD9CBEA, Accent: 0x8054A8}
     static AddMappingButtonColors := {Hover: 0xD0EBD8, Pressed: 0xB8DFC7, Accent: 0x26724B}
     static RemoveMappingButtonColors := {Hover: 0xF8DDE4, Pressed: 0xF3C9D3, Accent: 0xB84259}
+    static StatusTextColors := Map("guide", 0x694395, "success", 0x226044, "error", 0xB42318)
+    static ShortcutHintColors := [
+        {Fill: 0xEBE1F7, Text: 0x694395},
+        {Fill: 0xE7EAF7, Text: 0x475782}]
 
     static RoundPanel(control, radius := 8) {
         bounds := Buffer(16)
@@ -241,7 +245,7 @@ class GuiTheme {
         }
     }
 
-    static DrawStatus(button, notification, isError := false, background := "FFF8FB") {
+    static DrawStatus(button, notification, tone := "idle", background := "FFF8FB", hints := unset) {
         stageOffset := A_PtrSize = 8 ? 24 : 12
         if NumGet(notification, stageOffset, "UInt") != 1
             return 0
@@ -249,7 +253,7 @@ class GuiTheme {
         rectOffset := A_PtrSize = 8 ? 40 : 20
         bounds := Buffer(16)
         DllCall("RtlMoveMemory", "Ptr", bounds, "Ptr", notification + rectOffset, "UPtr", 16)
-        right := NumGet(bounds, 8, "Int")
+        text := button.Text
         savedDc := DllCall("gdi32\SaveDC", "Ptr", dc, "Int")
         try {
             brush := DllCall("gdi32\GetStockObject", "Int", 18, "Ptr")
@@ -260,18 +264,50 @@ class GuiTheme {
             if fontHandle
                 DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", fontHandle, "Ptr")
             DllCall("gdi32\SetBkMode", "Ptr", dc, "Int", 1)
-            DllCall("gdi32\SetTextColor", "Ptr", dc,
-                "UInt", this.ColorRef(isError ? 0xB42318 : 0x667085))
-            textBounds := Buffer(16)
-            DllCall("RtlMoveMemory", "Ptr", textBounds, "Ptr", bounds, "UPtr", 16)
-            NumPut("Int", right - Round(8 * A_ScreenDPI / 96), textBounds, 8)
-            DllCall("DrawTextW", "Ptr", dc, "Str", button.Text,
-                "Int", -1, "Ptr", textBounds, "UInt", 0x826)
+            if tone = "idle" && text != "" && IsSet(hints) {
+                this.DrawShortcutHints(dc, bounds, hints)
+            } else {
+                textRight := NumGet(bounds, 8, "Int") - Round(8 * A_ScreenDPI / 96)
+                NumPut("Int", textRight, bounds, 8)
+                color := this.StatusTextColors.Get(tone, 0x667085)
+                DllCall("gdi32\SetTextColor", "Ptr", dc, "UInt", this.ColorRef(color))
+                DllCall("DrawTextW", "Ptr", dc, "Str", text, "Int", -1, "Ptr", bounds, "UInt", 0x8826)
+            }
         } finally {
             if savedDc
                 DllCall("gdi32\RestoreDC", "Ptr", dc, "Int", savedDc)
         }
         return 4
+    }
+
+    static DrawShortcutHints(dc, bounds, hints) {
+        scale := A_ScreenDPI / 96
+        padding := Round(4 * scale)
+        inset := Round(3 * scale)
+        diameter := Round(8 * scale)
+        minLeft := NumGet(bounds, 0, "Int")
+        top := NumGet(bounds, 4, "Int") + inset
+        right := NumGet(bounds, 8, "Int") - padding
+        bottom := NumGet(bounds, 12, "Int") - inset
+        textSize := Buffer(8, 0)
+        textBounds := Buffer(16)
+        pen := DllCall("gdi32\GetStockObject", "Int", 8, "Ptr") ; NULL_PEN
+        DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", pen, "Ptr")
+        ; Measure from the right so both shortcuts follow the toolbar alignment.
+        Loop hints.Length {
+            index := hints.Length - A_Index + 1
+            text := hints[index]
+            colors := this.ShortcutHintColors[index]
+            DllCall("gdi32\GetTextExtentPoint32W", "Ptr", dc, "Str", text, "Int", StrLen(text), "Ptr", textSize)
+            left := Max(minLeft, right - NumGet(textSize, 0, "Int") - 2 * padding - 1)
+            DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(colors.Fill))
+            DllCall("gdi32\RoundRect", "Ptr", dc, "Int", left, "Int", top,
+                "Int", right, "Int", bottom, "Int", diameter, "Int", diameter)
+            NumPut("Int", left + padding, "Int", top, "Int", right - padding, "Int", bottom, textBounds)
+            DllCall("gdi32\SetTextColor", "Ptr", dc, "UInt", this.ColorRef(colors.Text))
+            DllCall("DrawTextW", "Ptr", dc, "Str", text, "Int", -1, "Ptr", textBounds, "UInt", 0x8825)
+            right := left - padding
+        }
     }
 
     static ColorRef(rgb) {
