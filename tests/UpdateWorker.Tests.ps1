@@ -148,8 +148,22 @@ for arg in A_Args {
         app.Window.Destroy()
         ExitApp(0)
     }
-    if arg = "--report-version"
-        FileAppend(GetAppVersion(), A_ScriptDir "\running-version.txt")
+    if arg = "--restart-after-update" {
+        while !FileExist(A_ScriptDir "\restart.signal")
+            Sleep(25)
+        testUpdater.LatestVersion := "1.2.2"
+        testUpdater.RestartPending := true
+        ; Give the separate restart process time to see this instance still alive.
+        OnExit((*) => (Sleep(1500), testUpdater.Shutdown()))
+        testUpdater.ShowUpdateSuccess()
+        PostMessage(0x00F5, 0, 0, testUpdater.ResultButton.Hwnd) ; BM_CLICK
+    }
+}
+if A_Args.Length = 0 && FileExist(A_ScriptDir "\restart.signal") {
+    oldPid := Integer(FileRead(A_ScriptDir "\restart.signal"))
+    report := GetAppVersion() "|" DllCall("GetCurrentProcessId", "UInt") "|" ProcessExist(oldPid) "|" (A_WorkingDir = A_ScriptDir)
+    FileAppend(report, A_ScriptDir "\restarted.tmp")
+    FileMove(A_ScriptDir "\restarted.tmp", A_ScriptDir "\restarted.txt")
 }
 class FixtureApp {
     __New() {
@@ -352,22 +366,28 @@ class FixtureUpdater extends AppUpdater {
             Assert (@(Get-ChildItem -LiteralPath $scenario.Directory -File | Where-Object Name -Match 'backup|restore|update\.ini|^\.magix-update-').Count -eq 0) 'Replacement left updater artifacts.'
         } finally { Stop-Scenario $scenario }
     }
-    Test 'manual restart runs the new version and leaves only the EXE and settings' {
-        $scenario = New-Scenario 'manual-restart'
-        $manual = $null
+    Test 'Restart button waits for the old PID and launches the updated EXE' {
+        $scenario = New-Scenario 'restart' '--restart-after-update'
         try {
             Install-VerifiedUpdate $scenario.Target $newExe $release '1.2.1' $oldHash
-            $scenario.Parent.Kill(); $null = $scenario.Parent.WaitForExit(5000); $scenario.Parent.Dispose()
-            $manual = Start-Fixture $scenario.Target '--report-version'
-            Assert (-not $manual.WaitForExit(500)) 'Manual restart failed.'
-            $reported = Join-Path $scenario.Directory 'running-version.txt'
-            Assert ([IO.File]::ReadAllText($reported) -eq '1.2.2') 'Manual restart loaded the wrong version.'
+            $signal = Join-Path $scenario.Directory 'restart.signal'
+            $reported = Join-Path $scenario.Directory 'restarted.txt'
+            [IO.File]::WriteAllText($signal, [string]$scenario.Parent.Id)
+            Assert ($scenario.Parent.WaitForExit(10000) -and $scenario.Parent.ExitCode -eq 0) 'Restart did not close the old instance normally.'
+            $deadline = (Get-Date).AddSeconds(10)
+            while (-not [IO.File]::Exists($reported) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+            Assert ([IO.File]::Exists($reported)) 'Restart did not launch the updated application.'
+            $version, $newPid, $oldPid, $rightDirectory = [IO.File]::ReadAllText($reported).Split('|')
+            Assert ($version -eq '1.2.2' -and [int]$newPid -ne $scenario.Parent.Id) 'Restart did not load the new version in a new process.'
+            Assert ($oldPid -eq '0' -and $rightDirectory -eq '1') 'Restart did not wait for exit or launched from the wrong directory.'
+            $restarted = [Diagnostics.Process]::GetProcessById([int]$newPid)
+            try { Assert ($restarted.MainModule.FileName -ieq $scenario.Target) 'Restart launched a different executable.' }
+            finally { $restarted.Dispose() }
             [IO.File]::Delete($reported)
-            Assert (@(Get-ChildItem -LiteralPath $scenario.Directory -File).Count -eq 2) 'Files remained after manual restart.'
-        } finally {
-            if ($null -ne $manual) { if (-not $manual.HasExited) { $manual.Kill(); $null = $manual.WaitForExit(5000) }; $manual.Dispose() }
-            Stop-Fixture $scenario.Target
-        }
+            [IO.File]::Delete($signal)
+            Assert ([IO.File]::ReadAllText((Join-Path $scenario.Directory 'config.ini')) -match 'Preserve=all settings') 'Settings changed.'
+            Assert (@(Get-ChildItem -LiteralPath $scenario.Directory -File).Count -eq 2) 'Files remained after restart.'
+        } finally { Stop-Scenario $scenario }
     }
     Test 'closing the old instance deletes its loaded-image file without a restart' {
         $scenario = New-Scenario 'exit-cleanup' '--cleanup-on-exit'

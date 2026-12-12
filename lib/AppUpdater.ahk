@@ -175,7 +175,7 @@ class AppUpdater {
                         throw Error("Settings could not be saved. Correct them before updating. " this.App.StatusDetails
                         )
                     ; Keep this instance running while the worker replaces the
-                    ; file. The user restarts manually after the success message.
+                    ; file so the success dialog can offer a restart.
                     stream := FileOpen(this.Directory "\commit", "w")
                     stream.Close()
                     this.Installing := true
@@ -226,7 +226,7 @@ class AppUpdater {
     }
 
     ShowUpdateSuccess() {
-        this.ShowUpdateResult(this.LatestVersion, "Update successful", "Reopen Magix from its folder.",
+        this.ShowUpdateResult(this.LatestVersion, "Update successful", "Restart Magix to use the new version.",
             "RESTART", ObjBindMethod(this, "RestartAfterUpdate"))
     }
 
@@ -262,12 +262,16 @@ class AppUpdater {
     }
 
     RestartAfterUpdate(*) {
-        try Run(this.Quote(A_WinDir "\explorer.exe") " /select," this.Quote(A_ScriptFullPath))
+        this.ResultButton.Enabled := false
+        try this.FinishAfterExit(true)
         catch as err {
-            MsgBox("Could not open the application folder. Please try again.`n`n" err.Message,
+            this.ResultButton.Enabled := true
+            MsgBox("Could not schedule the restart. Please try again.`n`n" err.Message,
                 this.ResultDialog.Title, "Icon! Owner" this.ResultDialog.Hwnd)
             return
         }
+        ; The restart process also cleans up the old image after exit.
+        this.RestartPending := false
         ExitApp()
     }
 
@@ -314,21 +318,40 @@ class AppUpdater {
     Shutdown() {
         this.CloseUpdateResult()
         if this.RestartPending
-            this.CleanImageAfterExit()
+            try this.FinishAfterExit()
         if this.Busy && !this.Installing
             this.Close()
     }
 
-    CleanImageAfterExit() {
-        ; The mapped old EXE cannot be deleted while this process is alive.
-        ; A short, detached cleanup waits for exit; it creates no script files.
-        directory := StrReplace(A_ScriptDir, "'", "''")
-        pattern := StrReplace(A_ScriptName, "'", "''") "~RF*.TMP"
-        command := "$p=Get-Process -Id " DllCall("GetCurrentProcessId", "UInt") " -ErrorAction SilentlyContinue; "
-        . "if($null -ne $p){try{if(-not $p.WaitForExit(30000)){exit}}finally{$p.Dispose()}}; "
-        . "Get-ChildItem -LiteralPath '" directory "' -Filter '" pattern "' -File -ErrorAction SilentlyContinue | "
-        . "ForEach-Object {Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue}"
-        try Run(this.Quote(A_WinDir "\System32\WindowsPowerShell\v1.0\powershell.exe")
+    FinishAfterExit(restart := false) {
+        ; Match the original process by creation time as well as PID.
+        times := Buffer(32)
+        if !DllCall("GetProcessTimes", "Ptr", -1, "Ptr", times, "Ptr", times.Ptr + 8,
+            "Ptr", times.Ptr + 16, "Ptr", times.Ptr + 24)
+            throw OSError(A_LastError, "Reading the Magix process creation time")
+        created := NumGet(times, "Int64")
+        target := RegExReplace(A_ScriptFullPath, "['\x{2018}-\x{201B}]", "$0$0")
+        command := "$ErrorActionPreference='Stop'; $target='" target "'; "
+        . "$directory=[IO.Path]::GetDirectoryName($target); try { "
+        . "$old=Get-Process -Id " DllCall("GetCurrentProcessId", "UInt") " -ErrorAction SilentlyContinue; "
+        . "if($old){try { "
+        . "try {$null=$old.Handle} catch [InvalidOperationException] {if(-not $old.HasExited){throw}}; "
+        . "if(-not $old.HasExited -and $old.StartTime.ToFileTimeUtc() -eq " created
+        . " -and -not $old.WaitForExit(30000)){throw 'The previous instance did not exit.'} "
+        . "} finally {$old.Dispose()}}; "
+        . "$pattern=[IO.Path]::GetFileName($target)+'~RF*.TMP'; "
+        . "Get-ChildItem -LiteralPath $directory -Filter $pattern -File -ErrorAction SilentlyContinue | "
+        . "ForEach-Object {Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue}; "
+        if restart {
+            command .= "$start=[Diagnostics.ProcessStartInfo]::new($target); "
+            . "$start.WorkingDirectory=$directory; $start.UseShellExecute=$false; "
+            . "[Diagnostics.Process]::Start($start).Dispose(); "
+        }
+        command .= restart ? "} catch {Add-Type -AssemblyName System.Windows.Forms; "
+            . "$null=[Windows.Forms.MessageBox]::Show(('Could not restart Magix. Open it from '+$directory+"
+            . "[Environment]::NewLine+$_.Exception.Message),'Elodie Magix updates','OK','Error')}"
+            : "} catch {}"
+        Run(this.Quote(A_WinDir "\System32\WindowsPowerShell\v1.0\powershell.exe")
         . " -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command " this.Quote(command), A_ScriptDir, "Hide")
     }
 

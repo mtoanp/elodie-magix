@@ -288,7 +288,7 @@ function Install-VerifiedUpdate([string]$Target, [string]$Download, $Release,
             throw 'The installed executable changed during the update. Nothing was installed.'
         }
         # No backup path: replace the old file while its loaded instance keeps
-        # running. The user manually restarts when ready to use the new version.
+        # running until the user chooses Restart in the updater.
         Invoke-UpdateFileOperation { [IO.File]::Replace($staged, $Target, [NullString]::Value, $true) }
     } finally {
         if ([IO.File]::Exists($staged)) { [IO.File]::Delete($staged) }
