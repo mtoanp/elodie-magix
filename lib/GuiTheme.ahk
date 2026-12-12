@@ -48,6 +48,7 @@ class GuiTheme {
         Border: 0xD9CBEA, Accent: 0x8054A8}
     static AddMappingButtonColors := {Hover: 0xD0EBD8, Pressed: 0xB8DFC7, Accent: 0x26724B}
     static RemoveMappingButtonColors := {Hover: 0xF8DDE4, Pressed: 0xF3C9D3, Accent: 0xB84259}
+    static TooltipStyle := {Fill: 0xF3E9FC, Text: 0x543076, Radius: 7, PaddingX: 10, PaddingY: 6}
     static StatusTextColors := Map("guide", 0x694395, "success", 0x226044, "error", 0xB42318)
     static ShortcutHintColors := [
         {Fill: 0xEBE1F7, Text: 0x694395},

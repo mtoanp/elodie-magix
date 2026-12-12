@@ -207,6 +207,12 @@ class HotkApp {
         this.EnableButtons := Map()
         this.ClearButtons := Map()
         this.RowBackgrounds := Map()
+        this.Tooltips := ControlTooltips(this.Window)
+        actionHelp := Map(
+            "NextMonitor", "Move the active window to other monitor",
+            "SwapMonitors", "Swap active monitor and the next monitor",
+            "ToggleAllDesktops", "Pin or unpin the active window across all virtual desktops",
+            "ToggleSecondScreen", "Switch between Extend and PC screen only")
         groupColors := ["F8EDF3", "F1EFF9", "EDF6F2"]
         rowSpacing := 38
         groupGap := 12
@@ -225,9 +231,14 @@ class HotkApp {
                 groupBackground.Move(, , , rowSpacing + fieldHeight + 16)
                 GuiTheme.RoundPanel(groupBackground)
             }
+            description := actionHelp.Get(action, "")
             labelWidth := action = "NextMonitor" ? 94 : 112
-            this.Window.AddText("x" contentLeft " y" y " w" labelWidth " h" fieldHeight
-                " +0x200 Background" groupColor, HotkeySpec.Labels[action])
+            ; SS_NOTIFY makes labels with tooltips receive hover messages.
+            labelStyle := description = "" ? " +0x200" : " +0x300"
+            label := this.Window.AddText("x" contentLeft " y" y " w" labelWidth " h" fieldHeight
+                labelStyle " Background" groupColor, HotkeySpec.Labels[action])
+            if description != ""
+                this.Tooltips.Add(label, description)
             this.AddEnableButton(action, y, fieldHeight, groupColor)
             if action = "NextMonitor" {
                 this.MonitorDirectionButton := this.Window.AddText("x" (contentLeft + 96) " y" y
@@ -254,9 +265,10 @@ class HotkApp {
         gear := this.Window.AddText("x" contentLeft " y" titleY " w14 h16 Center +0x200 Background"
             this.MappingColor, Chr(0xE713))
         gear.SetFont("s9 c806A8A", "Segoe MDL2 Assets")
-        title := this.Window.AddText("x" (contentLeft + 18) " y" titleY " w298 h16 +0x200 Background"
+        title := this.Window.AddText("x" (contentLeft + 18) " y" titleY " h16 +0x300 Background"
         this.MappingColor, "Custom")
         title.SetFont("s9 c806A8A")
+        this.Tooltips.Add(title, "Mapping custom hotkeys")
         this.AddMappingButton := this.Window.AddButton("x" (this.RightControlEdge - 24) " y"
         (titleY - 1) " w20 h20", "+")
         this.AddMappingButton.OnEvent("Click", ObjBindMethod(this, "AddMapping"))
@@ -305,7 +317,6 @@ class HotkApp {
         this.RefreshStartupButton()
         this.RefreshShowOnStartButton()
         this.RefreshStartupGreetingButton()
-        this.Tooltips := ControlTooltips(this.Window, 1000)
         this.Tooltips.Add(this.TaskViewButton, "Open Task View (Win + Tab)")
         this.Tooltips.Add(this.StartupButton, "Start Magix with Windows")
         this.Tooltips.Add(this.ShowOnStartButton, "Show settings when Magix starts")
@@ -313,14 +324,6 @@ class HotkApp {
         this.Tooltips.Add(this.CheckUpdatesButton, "Check for updates")
         this.Tooltips.Add(this.AddMappingButton, "Add custom mapping")
         this.Tooltips.Add(this.ShortcutInfo, this.ShortcutHints[1] "`n" this.ShortcutHints[2])
-        for action, description in Map(
-            "SwapMonitors", "Exchange the focused monitor's windows with the next monitor",
-            "ToggleAllDesktops", "Pin/unpin the active window on all desktops",
-            "ToggleSecondScreen", "Toggle Extend / PC screen only") {
-            key := this.DefaultKeys[action]
-            this.Tooltips.Add(this.Fields[action],
-                description (key = "" ? "" : " (" HotkeySpec.Display(key) " by default)"))
-        }
     }
 
     AddCaptureField(key, x, y, width) {

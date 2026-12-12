@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 
 class ControlTooltips {
-    __New(window, delayMs := 1000) {
+    __New(window, delayMs := 150) {
         commonControls := Buffer(8, 0)
         NumPut("UInt", 8, "UInt", 0xFF, commonControls)
         DllCall("comctl32\InitCommonControlsEx", "Ptr", commonControls)
@@ -12,12 +12,42 @@ class ControlTooltips {
             "Int", 0, "Int", 0, "Int", 0, "Int", 0,
             "Ptr", this.Owner, "Ptr", 0, "Ptr", 0, "Ptr", 0, "Ptr")
         if !this.Hwnd
-            throw OSError(A_LastError, "Creating toolbar tooltips")
-        ; Initial hover and moving between icons both require a full second.
+            throw OSError(A_LastError, "Creating control tooltips")
+        this.ApplyTheme()
         SendMessage(0x0403, 3, delayMs, this.Hwnd) ; TTM_SETDELAYTIME, TTDT_INITIAL
         SendMessage(0x0403, 1, delayMs, this.Hwnd) ; TTDT_RESHOW
         SendMessage(0x0403, 2, 6000, this.Hwnd) ; TTDT_AUTOPOP
         SendMessage(0x0418, 0, Round(260 * A_ScreenDPI / 96), this.Hwnd) ; max width
+    }
+
+    ApplyTheme() {
+        theme := GuiTheme.TooltipStyle
+        ; Disable the Windows visual style for this popup so its colors and margins take effect.
+        DllCall("uxtheme\SetWindowTheme", "Ptr", this.Hwnd, "Str", "", "Str", "")
+        SendMessage(0x0413, GuiTheme.ColorRef(theme.Fill), 0, this.Hwnd) ; TTM_SETTIPBKCOLOR
+        SendMessage(0x0414, GuiTheme.ColorRef(theme.Text), 0, this.Hwnd) ; TTM_SETTIPTEXTCOLOR
+        scale := DllCall("GetDpiForWindow", "Ptr", this.Hwnd, "UInt") / 96
+        horizontal := Round(theme.PaddingX * scale)
+        vertical := Round(theme.PaddingY * scale)
+        margins := Buffer(16)
+        NumPut("Int", horizontal, "Int", vertical, "Int", horizontal, "Int", vertical, margins)
+        SendMessage(0x041A, 0, margins.Ptr, this.Hwnd) ; TTM_SETMARGIN
+
+        this.Callback := CallbackCreate(ObjBindMethod(this, "WindowProc"), "Fast", 6)
+        if !DllCall("comctl32\SetWindowSubclass", "Ptr", this.Hwnd,
+            "Ptr", this.Callback, "UPtr", this.Callback, "UPtr", 0, "Int") {
+            this.Destroy()
+            throw Error("Could not apply the tooltip theme.")
+        }
+    }
+
+    WindowProc(hwnd, message, wParam, lParam, subclassId, referenceData) {
+        result := DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", message,
+            "UPtr", wParam, "Ptr", lParam, "Ptr")
+        ; On WM_WINDOWPOSCHANGED with SWP_SHOWWINDOW, round the final popup bounds.
+        if message = 0x0047 && (NumGet(lParam, 2 * A_PtrSize + 16, "UInt") & 0x40)
+            GuiTheme.RoundPanel(this, GuiTheme.TooltipStyle.Radius)
+        return result
     }
 
     Add(control, text) {
@@ -29,7 +59,7 @@ class ControlTooltips {
         NumPut("Ptr", control.Hwnd, info, 8 + A_PtrSize)
         NumPut("Ptr", textBuffer.Ptr, info, 24 + 3 * A_PtrSize)
         if !SendMessage(0x0432, 0, info.Ptr, this.Hwnd) ; TTM_ADDTOOLW
-            throw Error("Could not attach a toolbar tooltip.")
+            throw Error("Could not attach a tooltip.")
         ; The native tooltip retains the string pointer until the window is destroyed.
         this.Tools[control.Hwnd] := {Info: info, Text: textBuffer}
     }
@@ -43,6 +73,9 @@ class ControlTooltips {
         if this.Hwnd && DllCall("IsWindow", "Ptr", this.Hwnd, "Int")
             DllCall("DestroyWindow", "Ptr", this.Hwnd)
         this.Hwnd := 0
+        if this.Callback
+            CallbackFree(this.Callback)
+        this.Callback := 0
         this.Tools.Clear()
     }
 }
