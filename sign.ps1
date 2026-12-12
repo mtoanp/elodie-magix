@@ -25,17 +25,27 @@ try {
 $now = Get-Date
 $publicPath = Join-Path $PSScriptRoot 'mtoanp.cer'
 $publicCertificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($publicPath)
-if ((Get-BytesHash $publicCertificate.RawData) -cne $script:PublisherCertificateHash) {
-    throw 'mtoanp.cer does not match the updater publisher pin. Review certificate rotation before signing.'
+try {
+    if ((Get-BytesHash $publicCertificate.RawData) -cne $script:PublisherCertificateHash) {
+        throw 'mtoanp.cer does not match the updater publisher pin. Review certificate rotation before signing.'
+    }
+    $thumbprint = $publicCertificate.Thumbprint
+    if ($publicCertificate.NotBefore -gt $now) {
+        throw "The pinned publisher certificate $thumbprint is not valid until $($publicCertificate.NotBefore). Check the system clock."
+    }
+    if ($publicCertificate.NotAfter -le $now) {
+        throw "The pinned publisher certificate $thumbprint expired on $($publicCertificate.NotAfter). Check the system clock and plan certificate rotation before distributing updates."
+    }
+} finally {
+    $publicCertificate.Dispose()
 }
-$certificate = Get-ChildItem -LiteralPath 'Cert:\CurrentUser\My' -CodeSigningCert |
-    Where-Object {
-        $_.Thumbprint -eq $publicCertificate.Thumbprint -and
-        $_.HasPrivateKey -and $_.NotBefore -le $now -and $_.NotAfter -gt $now
-    } | Sort-Object NotAfter -Descending | Select-Object -First 1
+$signingStore = 'Cert:\CurrentUser\My'
+$certificate = Get-ChildItem -LiteralPath $signingStore -CodeSigningCert |
+    Where-Object { $_.Thumbprint -eq $thumbprint -and $_.HasPrivateKey } |
+    Select-Object -First 1
 
 if ($null -eq $certificate) {
-    throw 'The pinned publisher certificate and its private key must be available and unexpired in Cert:\CurrentUser\My. Certificate rotation must be planned before distributing updates.'
+    throw "The private key for the pinned publisher certificate $thumbprint is missing from $signingStore. Run this script from the Windows profile that created the certificate, or import a matching PFX backup."
 }
 
 $stagedPath = Join-Path (Split-Path -Parent $ExePath) ('.sign-' + [guid]::NewGuid().ToString('N') + '.exe')
