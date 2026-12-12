@@ -100,6 +100,7 @@ class HotkApp {
         Hotkey("$!sc029", ObjBindMethod(this, "Toggle"), "On S T1")
         Hotkey("$!Escape", (*) => ExitApp(), "On S")
         OnMessage(0x0006, ObjBindMethod(this, "OnActivate"))
+        OnMessage(0x0115, ObjBindMethod(this, "OnMappingScroll")) ; WM_VSCROLL
         for message in this.MouseMessages
             OnMessage(message, this.FieldClickCallback)
         OnExit(ObjBindMethod(this, "OnExit"))
@@ -112,30 +113,33 @@ class HotkApp {
         try {
             this.ShowOnStart := this.Store.LoadShowOnStart()
             this.ShowGreetingOnStart := this.Store.LoadShowGreetingOnStart()
-            this.Pending := this.Store.Load()
-            this.PendingEnabled := this.Store.LoadEnabled()
+            settings := this.Store.Load()
+            this.Pending := settings.Values
+            this.PendingEnabled := settings.Enabled
             this.PendingMonitorDirection := this.Store.LoadMonitorDirection()
-            values := HotkeySpec.Validate(this.Pending, this.PendingEnabled)
-            active := HotkeySpec.ActiveValues(values, this.PendingEnabled)
+            settings := HotkeySpec.CompleteSettings(this.Pending, this.PendingEnabled)
+            values := HotkeySpec.Validate(settings.Values, settings.Enabled)
+            active := HotkeySpec.ActiveValues(values, settings.Enabled)
             HotkeySpec.CheckAvailability(active)
             this.Bindings.Replace(active)
             this.MonitorDirection := this.PendingMonitorDirection
-            this.Pending := values.Clone()
+            for key, value in values
+                this.Pending[key] := value
             if !FileExist(this.Store.Path)
-                this.Store.Save(values, this.MonitorDirection, this.PendingEnabled)
-            this.Saved := values.Clone()
-            this.SavedEnabled := this.PendingEnabled.Clone()
+                this.Store.Save(values, this.MonitorDirection, settings.Enabled)
+            this.Saved := values
+            this.SavedEnabled := settings.Enabled
             this.SavedMonitorDirection := this.MonitorDirection
             this.SetStatus("")
         } catch as err {
             this.SetStatus("Settings error", true, err.Message)
-            this.Show()
         }
+        this.LayoutMappings()
         this.RefreshFields()
         this.RefreshMonitorDirection()
         this.RefreshShowOnStartButton()
         this.RefreshStartupGreetingButton()
-        if this.ShowOnStart && !this.Visible
+        if (this.ShowOnStart || this.StatusIsError) && !this.Visible
             this.Show()
     }
 
@@ -186,56 +190,28 @@ class HotkApp {
         this.EnableButtons := Map()
         this.ClearButtons := Map()
         this.RowBackgrounds := Map()
-        groupColors := ["F8EDF3", "F1EFF9", "EDF6F2", "F5EFF8"]
+        groupColors := ["F8EDF3", "F1EFF9", "EDF6F2"]
         rowSpacing := 38
         groupGap := 12
         firstRowY := 156
-        mappingTitleHeight := 19
-        for index, action in HotkeySpec.Actions {
+        for index, action in HotkeySpec.BuiltInActions {
             groupIndex := (index - 1) // 2 + 1
             groupColor := groupColors[groupIndex]
-            this.RowBackgrounds[action] := groupColor
             y := firstRowY + (index - 1) * rowSpacing + (groupIndex - 1) * groupGap
-            output := HotkeySpec.MappingOutputs.Get(action, "")
-            headingHeight := output = "" ? 0 : mappingTitleHeight
             ; Place the background before the controls in each group.
-            if Mod(index, 2) {
+            if Mod(index, 2)
                 groupBackground := this.Window.AddText("x16 y" (y - 8)
                 " w368 h1 +0x4000000 Background" groupColor, "")
-                if headingHeight {
-                    titleY := y - 4
-                    gear := this.Window.AddText("x24 y" titleY " w14 h16 Center +0x200 Background"
-                        groupColor, Chr(0xE713))
-                    gear.SetFont("s9 c806A8A", "Segoe MDL2 Assets")
-                    title := this.Window.AddText("x42 y" titleY " w298 h16 +0x200 Background"
-                        groupColor, "Custom mapping")
-                    title.SetFont("s9 c806A8A")
-                }
-            }
-            y += headingHeight
-            field := output = "" ? this.AddCaptureField(action, 144, y, 196)
-                : this.AddCaptureField(action, 24, y, 144)
+            field := this.AddCaptureField(action, 144, y, 196)
             field.GetPos(, , , &fieldHeight)
             if Mod(index, 2) {
-                groupBackground.Move(, , , rowSpacing + fieldHeight + 16 + headingHeight)
+                groupBackground.Move(, , , rowSpacing + fieldHeight + 16)
                 GuiTheme.RoundPanel(groupBackground)
             }
-            if output = "" {
-                labelWidth := action = "NextMonitor" ? 94 : 112
-                this.Window.AddText("x24 y" y " w" labelWidth " h" fieldHeight
-                    " +0x200 Background" groupColor, HotkeySpec.Labels[action])
-            } else {
-                arrow := this.Window.AddText("x168 y" y " w28 h" fieldHeight
-                    " Center +0x200 c8863B8 Background" groupColor, Chr(0x2192))
-                arrow.SetFont("s14", "Segoe UI Symbol")
-                this.AddCaptureField(output, 196, y, 144)
-            }
-            ; Separate sibling controls stay clickable even when the input is locked.
-            enableIcon := this.Window.AddText("x348 y" y " w28 h" fieldHeight
-                " Center +0x200 Background" groupColor, "")
-            enableIcon.SetFont("s13", "Segoe MDL2 Assets")
-            enableIcon.OnEvent("Click", ObjBindMethod(this, "ToggleActionEnabled", action))
-            this.EnableButtons[action] := enableIcon
+            labelWidth := action = "NextMonitor" ? 94 : 112
+            this.Window.AddText("x24 y" y " w" labelWidth " h" fieldHeight
+                " +0x200 Background" groupColor, HotkeySpec.Labels[action])
+            this.AddEnableButton(action, y, fieldHeight, groupColor)
             if action = "NextMonitor" {
                 this.MonitorDirectionButton := this.Window.AddText("x120 y" y
                     " w20 h" fieldHeight " Center +0x200 c8863B8 Background" groupColor, "")
@@ -247,19 +223,46 @@ class HotkApp {
                 DllCall("SetWindowPos", "Ptr", groupBackground.Hwnd, "Ptr", 1,
                     "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13) ; HWND_BOTTOM
         }
-        actionCount := HotkeySpec.Actions.Length
-        footerY := firstRowY + 8 + actionCount * rowSpacing + ((actionCount - 1) // 2) * groupGap
-        + mappingTitleHeight
-        this.WindowHeight := footerY + 82
-        this.Window.AddText("x24 y" footerY " w106 h26 Center +0x200", "Version " AppVersion).SetFont(
-            "s9 italic c8054A8", "Segoe UI")
+        this.MappingTop := firstRowY + HotkeySpec.BuiltInActions.Length * rowSpacing
+            + groupColors.Length * groupGap - 8
+        this.MappingHeaderHeight := 29
+        this.MappingRowSpacing := rowSpacing
+        this.MappingColor := "F5EFF8"
+        this.MappingRows := []
+        this.MappingOffset := 0
+        this.MappingBackground := this.Window.AddText("x16 y" this.MappingTop
+            " w368 h" this.MappingHeaderHeight " +0x4000000 Background" this.MappingColor, "")
+        titleY := this.MappingTop + 4
+        gear := this.Window.AddText("x24 y" titleY " w14 h16 Center +0x200 Background"
+            this.MappingColor, Chr(0xE713))
+        gear.SetFont("s9 c806A8A", "Segoe MDL2 Assets")
+        title := this.Window.AddText("x42 y" titleY " w298 h16 +0x200 Background"
+            this.MappingColor, "Custom")
+        title.SetFont("s9 c806A8A")
+        this.AddMappingButton := this.Window.AddButton("x352 y" (this.MappingTop + 3) " w20 h20", "+")
+        this.AddMappingButton.OnEvent("Click", ObjBindMethod(this, "AddMapping"))
+        this.MappingScrollBar := this.Window.AddCustom("ClassScrollBar x385 y"
+            (this.MappingTop + this.MappingHeaderHeight) " w14 h1 Hidden +Tabstop +0x1")
+
+        footerY := this.MappingTop + this.MappingHeaderHeight + 8
+        this.EmptyWindowHeight := footerY + 82
+        this.WindowHeight := this.EmptyWindowHeight
+        frame := Buffer(16, 0)
+        style := DllCall("GetWindowLongW", "Ptr", this.Window.Hwnd, "Int", -16, "UInt")
+        exStyle := DllCall("GetWindowLongW", "Ptr", this.Window.Hwnd, "Int", -20, "UInt")
+        DllCall("AdjustWindowRectEx", "Ptr", frame, "UInt", style, "Int", false, "UInt", exStyle, "Int")
+        this.WindowFrameHeight := NumGet(frame, 12, "Int") - NumGet(frame, 4, "Int")
+        version := this.Window.AddText("x24 y" footerY " w106 h26 Center +0x200", "Version " AppVersion)
+        version.SetFont("s9 italic c8054A8", "Segoe UI")
         this.DefaultsButton := this.Window.AddButton("x24 y" (footerY + 30) " w106 h28 +0x4000",
         Chr(0x21BA) " Reset")
         this.DefaultsButton.SetFont("s10", "Segoe UI Symbol")
         this.DefaultsButton.OnEvent("Click", ObjBindMethod(this, "UseDefaults"))
-        this.Window.AddText("x248 y" footerY " w128 h26 Center cB85C7A", "Toan").SetFont("s14", "Segoe Script")
-        this.Window.AddText("x156 y" footerY " w88 h26 Center +0x200 BackgroundTrans", "@2027").SetFont(
-            "s7 cE8B200", "Segoe Script")
+        signature := this.Window.AddText("x248 y" footerY " w128 h26 Center cB85C7A", "Toan")
+        signature.SetFont("s14", "Segoe Script")
+        copyright := this.Window.AddText("x156 y" footerY " w88 h26 Center +0x200 BackgroundTrans", "@2026")
+        copyright.SetFont("s7 cE8B200", "Segoe Script")
+        this.FooterLabels := [version, signature, copyright]
         this.CheckUpdatesButton := this.Window.AddButton("x186 y" (footerY + 30) " w28 h28",
         Chr(0xE896))
         this.CheckUpdatesButton.SetFont("s11", "Segoe MDL2 Assets")
@@ -270,6 +273,8 @@ class HotkApp {
         this.CustomDraw.Add(this.Status, ObjBindMethod(this, "DrawStatus"))
         this.CustomDraw.Add(this.DefaultsButton, ObjBindMethod(this, "DrawUtilityButton"))
         this.CustomDraw.Add(this.CheckUpdatesButton, ObjBindMethod(this, "DrawUpdateButton"))
+        this.CustomDraw.Add(this.AddMappingButton,
+            ObjBindMethod(this, "DrawMappingButton", GuiTheme.AddMappingButtonColors))
         this.CustomDraw.Add(this.SaveButton, ObjBindMethod(this, "DrawSaveButton"))
         this.Window.OnEvent("Close", ObjBindMethod(this, "Hide"))
         this.Window.OnEvent("Escape", ObjBindMethod(this, "Hide"))
@@ -285,6 +290,7 @@ class HotkApp {
         this.Tooltips.Add(this.ShowOnStartButton, "Show settings when Magix starts")
         this.Tooltips.Add(this.StartupGreetingButton, "Show today's message when Magix starts")
         this.Tooltips.Add(this.CheckUpdatesButton, "Check for updates")
+        this.Tooltips.Add(this.AddMappingButton, "Add custom mapping")
         this.Tooltips.Add(this.ShortcutInfo, "Alt + " Chr(0xB2) ": show/hide UI`nAlt + Esc: quit")
         for action, description in Map(
             "SwapMonitors", "Exchange the focused monitor's windows with the next monitor",
@@ -311,13 +317,169 @@ class HotkApp {
         return field
     }
 
+    AddEnableButton(action, y, height, color) {
+        ; Separate sibling controls stay clickable even when the input is locked.
+        icon := this.Window.AddText("x348 y" y " w28 h" height " Center +0x200 Background" color, "")
+        icon.SetFont("s13", "Segoe MDL2 Assets")
+        icon.OnEvent("Click", ObjBindMethod(this, "ToggleActionEnabled", action))
+        this.EnableButtons[action] := icon
+        this.RowBackgrounds[action] := color
+        return icon
+    }
+
+    CreateMappingRow(action, y) {
+        output := HotkeySpec.MappingOutput(action)
+        triggerField := this.AddCaptureField(action, 40, y, 128)
+        triggerField.GetPos(, , , &height)
+        outputField := this.AddCaptureField(output, 196, y, 144)
+        arrow := this.Window.AddText("x168 y" y " w28 h" height
+            " Center +0x200 c8863B8 Background" this.MappingColor, Chr(0x2192))
+        arrow.SetFont("s14", "Segoe UI Symbol")
+        remove := this.Window.AddButton("x18 y" y " w18 h" height, Chr(0x2212))
+        remove.OnEvent("Click", ObjBindMethod(this, "RemoveMapping", action))
+        this.CustomDraw.Add(remove, ObjBindMethod(this, "DrawMappingButton", GuiTheme.RemoveMappingButtonColors))
+        enable := this.AddEnableButton(action, y, height, this.MappingColor)
+        return { Controls: [remove, triggerField, arrow, outputField, enable],
+            ClearButtons: [this.ClearButtons[action], this.ClearButtons[output]] }
+    }
+
+    LayoutMappings(revealLast := false, show := false) {
+        count := this.PendingEnabled.Count - HotkeySpec.BuiltInActions.Length
+        workArea := this.GetMappingWorkArea()
+        availableHeight := (workArea.Bottom - workArea.Top - this.WindowFrameHeight) * 96 / A_ScreenDPI
+        maxRows := Floor((availableHeight - this.EmptyWindowHeight) / this.MappingRowSpacing)
+        this.MappingPageSize := Min(count, 2, Max(1, maxRows))
+        rowTop := this.MappingTop + this.MappingHeaderHeight
+        ; Reuse hidden controls when a row is added after a removal or reset.
+        while this.MappingRows.Length < count {
+            action := this.MappingRows.Length + 1
+            y := rowTop + (action - 1) * this.MappingRowSpacing
+            this.MappingRows.Push(this.CreateMappingRow(action, y))
+        }
+        this.MappingScrollBar.Visible := this.MappingPageSize < count
+        if this.MappingPageSize < count
+            this.MappingScrollBar.Move(, , , this.MappingPageSize * this.MappingRowSpacing - 4)
+        this.PositionMappingRows(revealLast ? count : this.MappingOffset)
+
+        panelHeight := this.MappingHeaderHeight + this.MappingPageSize * this.MappingRowSpacing
+        this.MappingBackground.Move(, , , panelHeight)
+        GuiTheme.RoundPanel(this.MappingBackground)
+        DllCall("SetWindowPos", "Ptr", this.MappingBackground.Hwnd, "Ptr", 1,
+            "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13) ; HWND_BOTTOM
+
+        footerY := this.MappingTop + panelHeight + 8
+        for label in this.FooterLabels
+            label.Move(, footerY)
+        for button in [this.DefaultsButton, this.CheckUpdatesButton, this.SaveButton]
+            button.Move(, footerY + 30)
+        this.WindowHeight := footerY + 82
+        if this.Visible || show {
+            this.Window.Show((show ? "" : "NA ") "w400 h" this.WindowHeight)
+            WinGetPos(, &y, , &height, this.Window.Hwnd)
+            position := Max(workArea.Top, Min(y, workArea.Bottom - height))
+            if position != y
+                WinMove(, position, , , this.Window.Hwnd)
+        }
+    }
+
+    GetMappingWorkArea() {
+        monitor := DllCall("MonitorFromWindow", "Ptr", this.Window.Hwnd, "UInt", 2, "Ptr")
+        info := Buffer(40)
+        NumPut("UInt", info.Size, info)
+        if DllCall("GetMonitorInfoW", "Ptr", monitor, "Ptr", info, "Int")
+            return { Top: NumGet(info, 24, "Int"), Bottom: NumGet(info, 32, "Int") }
+        MonitorGetWorkArea(, , &top, , &bottom)
+        return { Top: top, Bottom: bottom }
+    }
+
+    PositionMappingRows(offset) {
+        count := this.PendingEnabled.Count - HotkeySpec.BuiltInActions.Length
+        page := this.MappingPageSize
+        this.MappingOffset := Min(Max(0, offset), count - page)
+        for action, row in this.MappingRows {
+            index := action - this.MappingOffset
+            visible := index >= 1 && index <= page
+            y := this.MappingTop + this.MappingHeaderHeight + (index - 1) * this.MappingRowSpacing
+            for control in row.Controls {
+                if visible
+                    control.Move(, y)
+                control.Visible := visible
+            }
+            for control in row.ClearButtons {
+                if visible
+                    control.Move(, y + 1)
+                control.Visible := visible
+            }
+        }
+        if page < count {
+            info := Buffer(28) ; SCROLLINFO with SIF_RANGE | SIF_PAGE | SIF_POS.
+            NumPut("UInt", info.Size, "UInt", 7, "Int", 0, "Int", count - 1,
+                "UInt", page, "Int", this.MappingOffset, info)
+            DllCall("SetScrollInfo", "Ptr", this.MappingScrollBar.Hwnd, "Int", 2, "Ptr", info, "Int", true, "Int")
+        }
+    }
+
+    OnMappingScroll(wParam, lParam, *) {
+        if lParam != this.MappingScrollBar.Hwnd
+            return
+        offset := this.MappingOffset
+        switch wParam & 0xFFFF {
+            case 0: offset -= 1         ; SB_LINEUP
+            case 1: offset += 1         ; SB_LINEDOWN
+            case 2: offset -= this.MappingPageSize
+            case 3: offset += this.MappingPageSize
+            case 4, 5: offset := wParam >> 16
+            case 6: offset := 0
+            case 7: offset := this.MappingRows.Length
+            default: return
+        }
+        if this.Capturing {
+            this.StopCapture()
+            this.HideStatus()
+        }
+        this.PositionMappingRows(offset)
+    }
+
+    AddMapping(*) {
+        if this.Capturing
+            return
+        settings := HotkeySpec.CompleteSettings(this.Pending, this.PendingEnabled)
+        if settings.Enabled.Count != this.PendingEnabled.Count
+            return
+        HotkeySpec.AppendMapping(this.Pending, this.PendingEnabled)
+        this.LayoutMappings(true)
+        this.RefreshFields()
+        this.SetStatus("Set both shortcuts")
+    }
+
+    RemoveMapping(action, *) {
+        if this.Capturing
+            this.StopCapture()
+        if !this.PendingEnabled.Has(action)
+            return
+        ; Compact the row indexes so the existing controls can be reused.
+        while this.PendingEnabled.Has(action + 1) {
+            next := action + 1
+            this.Pending[action] := this.Pending[next]
+            this.Pending[HotkeySpec.MappingOutput(action)] := this.Pending[HotkeySpec.MappingOutput(next)]
+            this.PendingEnabled[action] := this.PendingEnabled[next]
+            action := next
+        }
+        this.Pending.Delete(action)
+        this.Pending.Delete(HotkeySpec.MappingOutput(action))
+        this.PendingEnabled.Delete(action)
+        this.LayoutMappings()
+        this.RefreshFields()
+        this.SetStatus("Mapping removed")
+    }
+
     Show(*) {
         this.RefreshStartupButton()
         if !this.Capturing && !this.StatusIsError
             this.SetStatus("")
-        this.Window.Show("w400 h" this.WindowHeight)
+        this.LayoutMappings(, true)
         this.Visible := true
-        if !this.Capturing
+        if this.SaveButton.Enabled
             this.SaveButton.Focus()
     }
 
@@ -430,9 +592,8 @@ class HotkApp {
     }
 
     RefreshFields() {
-        for action in HotkeySpec.Actions {
-            enabled := this.PendingEnabled[action]
-            output := HotkeySpec.MappingOutputs.Get(action, "")
+        for action, enabled in this.PendingEnabled {
+            output := HotkeySpec.MappingOutput(action)
             if output = ""
                 this.RefreshField(action, enabled)
             else {
@@ -503,7 +664,7 @@ class HotkApp {
         this.Status.Text := message . (isError && details != "" ? " " Chr(0x24D8) : "")
         this.Status.Visible := this.Status.Text != ""
         DllCall("RedrawWindow", "Ptr", this.Status.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x101)
-        this.RefreshSaveButton()
+        this.RefreshSettingsButtons()
     }
 
     HideStatus() {
@@ -512,17 +673,19 @@ class HotkApp {
         this.Status.Text := ""
         this.Status.Visible := false
         DllCall("RedrawWindow", "Ptr", this.Status.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x101)
-        this.RefreshSaveButton()
+        this.RefreshSettingsButtons()
     }
 
-    HasUnsavedChanges() {
-        if this.PendingMonitorDirection != this.SavedMonitorDirection
+    HasUnsavedChanges(settings := unset) {
+        if !IsSet(settings)
+            settings := HotkeySpec.CompleteSettings(this.Pending, this.PendingEnabled)
+        if this.PendingMonitorDirection != this.SavedMonitorDirection || settings.Values.Count != this.Saved.Count
             return true
-        for key, value in this.Pending {
-            if value != this.Saved[key]
+        for key, value in settings.Values {
+            if !this.Saved.Has(key) || value != this.Saved[key]
                 return true
         }
-        for action, enabled in this.PendingEnabled {
+        for action, enabled in settings.Enabled {
             if enabled != this.SavedEnabled[action]
                 return true
         }
@@ -541,11 +704,19 @@ class HotkApp {
         return GuiTheme.DrawUtilityButton(button, notification, true)
     }
 
+    DrawMappingButton(colors, button, notification) {
+        return GuiTheme.DrawUtilityButton(button, notification, true, colors, this.MappingColor)
+    }
+
     DrawStatus(button, notification) {
         return GuiTheme.DrawStatus(button, notification, this.StatusIsError, this.ToolbarColor)
     }
 
-    RefreshSaveButton() {
+    RefreshSettingsButtons() {
+        settings := HotkeySpec.CompleteSettings(this.Pending, this.PendingEnabled)
+        unfinished := settings.Enabled.Count != this.PendingEnabled.Count
+        this.AddMappingButton.Enabled := !this.Capturing && !unfinished
+        this.SaveButton.Enabled := !this.Capturing && (!unfinished || this.HasUnsavedChanges(settings))
         DllCall("RedrawWindow", "Ptr", this.SaveButton.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x101)
     }
 
@@ -570,6 +741,7 @@ class HotkApp {
         }
         this.PendingEnabled := HotkeySpec.EnabledDefaults()
         this.PendingMonitorDirection := 1
+        this.LayoutMappings()
         this.RefreshFields()
         this.RefreshMonitorDirection()
         this.SetStatus("Defaults selected")
@@ -579,23 +751,25 @@ class HotkApp {
         previousCritical := A_IsCritical
         Critical(true)
         try {
-            values := HotkeySpec.Validate(this.Pending, this.PendingEnabled)
-            active := HotkeySpec.ActiveValues(values, this.PendingEnabled)
+            settings := HotkeySpec.CompleteSettings(this.Pending, this.PendingEnabled)
+            values := HotkeySpec.Validate(settings.Values, settings.Enabled)
+            active := HotkeySpec.ActiveValues(values, settings.Enabled)
             HotkeySpec.CheckAvailability(active)
             previous := this.Bindings.Current.Clone()
             this.Bindings.Replace(active)
-            try this.Store.Save(values, this.PendingMonitorDirection, this.PendingEnabled)
+            try this.Store.Save(values, this.PendingMonitorDirection, settings.Enabled)
             catch as err {
                 this.Bindings.Replace(previous)
                 throw err
             }
-            this.Pending := values.Clone()
-            this.Saved := values.Clone()
-            this.SavedEnabled := this.PendingEnabled.Clone()
+            for key, value in values
+                this.Pending[key] := value
+            this.Saved := values
+            this.SavedEnabled := settings.Enabled
             this.MonitorDirection := this.PendingMonitorDirection
             this.SavedMonitorDirection := this.MonitorDirection
             this.RefreshFields()
-            this.SetStatus("Saved")
+            this.SetStatus(settings.Enabled.Count = this.PendingEnabled.Count ? "Saved" : "Saved complete settings")
             return true
         } catch as err {
             this.SetStatus("Save failed", true, err.Message)
@@ -616,7 +790,7 @@ class HotkApp {
         this.Bindings.CancelChord()
         this.Capturing := true
         this.CaptureField := fieldKey
-        this.CaptureSequence := !this.PendingEnabled.Has(fieldKey) || HotkeySpec.MappingOutputs.Has(fieldKey)
+        this.CaptureSequence := fieldKey is Integer || !this.PendingEnabled.Has(fieldKey)
         this.CaptureFirst := ""
         this.CaptureStrokeKey := ""
         this.CaptureResult := ""
@@ -630,7 +804,6 @@ class HotkApp {
         this.Fields[fieldKey].SetFont("cC25478")
         if this.Visible
             this.Fields[fieldKey].Focus()
-        this.SaveButton.Enabled := false
         this.DefaultsButton.Enabled := false
         this.SetStatus("Press keys; Esc cancels")
         ; Suspend only this script's action bindings. Suppress the captured key,
@@ -712,14 +885,14 @@ class HotkApp {
         try {
             if this.PendingEnabled.Has(fieldKey) {
                 key := HotkeySpec.ValidateTrigger(value, this.CaptureSequence)
-                for other in HotkeySpec.Actions {
-                    if other = fieldKey || !this.PendingEnabled[fieldKey] || !this.PendingEnabled[other]
+                for other, enabled in this.PendingEnabled {
+                    if other = fieldKey || !this.PendingEnabled[fieldKey] || !enabled
                         continue
                     try existing := HotkeySpec.NormalizeMapping(this.Pending[other])
                     catch
                         continue
                     if HotkeySpec.TriggersConflict(key, existing)
-                        throw ValueError("That shortcut conflicts with " HotkeySpec.Labels[other] ".")
+                        throw ValueError("That shortcut conflicts with " HotkeySpec.Label(other) ".")
                 }
             } else {
                 key := HotkeySpec.NormalizeMapping(value)
@@ -758,8 +931,8 @@ class HotkApp {
         }
         Suspend(false)
         this.RefreshFields()
-        this.SaveButton.Enabled := true
         this.DefaultsButton.Enabled := true
+        this.RefreshSettingsButtons()
     }
 
     OnFieldClick(wParam, lParam, message, hwnd) {

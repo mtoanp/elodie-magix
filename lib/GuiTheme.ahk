@@ -44,6 +44,11 @@ class GuiCustomDraw {
 }
 
 class GuiTheme {
+    static UtilityButtonColors := {Fill: 0xF4EFF8, Hover: 0xE9DFF2, Pressed: 0xD6C9E6,
+        Border: 0xD9CBEA, Accent: 0x8054A8}
+    static AddMappingButtonColors := {Hover: 0xD0EBD8, Pressed: 0xB8DFC7, Accent: 0x26724B}
+    static RemoveMappingButtonColors := {Hover: 0xF8DDE4, Pressed: 0xF3C9D3, Accent: 0xB84259}
+
     static RoundPanel(control, radius := 8) {
         bounds := Buffer(16)
         if !DllCall("GetClientRect", "Ptr", control.Hwnd, "Ptr", bounds, "Int")
@@ -109,7 +114,7 @@ class GuiTheme {
         return 4 ; CDRF_SKIPDEFAULT
     }
 
-    static DrawUtilityButton(button, notification, circular := false) {
+    static DrawUtilityButton(button, notification, circular := false, mappingColors := unset, backdrop := "FFF8FB") {
         stageOffset := A_PtrSize = 8 ? 24 : 12
         if NumGet(notification, stageOffset, "UInt") != 1
             return 0
@@ -125,31 +130,37 @@ class GuiTheme {
         savedDc := DllCall("gdi32\SaveDC", "Ptr", dc, "Int")
         try {
             brush := DllCall("gdi32\GetStockObject", "Int", 18, "Ptr")
-            pen := DllCall("gdi32\GetStockObject", "Int", 19, "Ptr")
             DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", brush, "Ptr")
-            DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", pen, "Ptr")
-            DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(0xFFF8FB))
+            DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(Integer("0x" backdrop)))
             DllCall("FillRect", "Ptr", dc, "Ptr", bounds, "Ptr", brush)
+            if IsSet(mappingColors) {
+                this.DrawMappingGlyph(button, dc, left, top, right, bottom, paintState, mappingColors)
+                return 4
+            }
+
+            colors := this.UtilityButtonColors
+            pen := DllCall("gdi32\GetStockObject", "Int", 19, "Ptr")
+            DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", pen, "Ptr")
             background := !button.Enabled ? 0xF1EEF5
-                : (paintState & 1) ? 0xD6C9E6
-                : (paintState & 0x40) ? 0xE9DFF2 : 0xF4EFF8
+                : (paintState & 1) ? colors.Pressed
+                : (paintState & 0x40) ? colors.Hover : colors.Fill
             border := ((paintState & 0x10) || (circular && (paintState & 0x40)))
-                ? 0x8054A8 : 0xD9CBEA
+                ? colors.Accent : colors.Border
             DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(background))
             DllCall("gdi32\SetDCPenColor", "Ptr", dc, "UInt", this.ColorRef(border))
-            radius := Round(6 * A_ScreenDPI / 96)
             if circular
-                DllCall("gdi32\Ellipse", "Ptr", dc, "Int", left, "Int", top,
-                    "Int", right, "Int", bottom)
-            else
+                this.DrawCircle(dc, left, top, right, bottom)
+            else {
+                radius := Round(6 * A_ScreenDPI / 96)
                 DllCall("gdi32\RoundRect", "Ptr", dc, "Int", left, "Int", top,
                     "Int", right, "Int", bottom, "Int", radius, "Int", radius)
+            }
             fontHandle := SendMessage(0x0031, 0, 0, button.Hwnd)
             if fontHandle
                 DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", fontHandle, "Ptr")
             DllCall("gdi32\SetBkMode", "Ptr", dc, "Int", 1)
             DllCall("gdi32\SetTextColor", "Ptr", dc,
-                "UInt", this.ColorRef(button.Enabled ? 0x8054A8 : 0xA8989D))
+                "UInt", this.ColorRef(button.Enabled ? colors.Accent : 0xA8989D))
             DllCall("DrawTextW", "Ptr", dc, "Str", button.Text,
                 "Int", -1, "Ptr", bounds, "UInt", 0x825)
         } finally {
@@ -157,6 +168,36 @@ class GuiTheme {
                 DllCall("gdi32\RestoreDC", "Ptr", dc, "Int", savedDc)
         }
         return 4
+    }
+
+    static DrawCircle(dc, left, top, right, bottom) {
+        diameter := Min(right - left, bottom - top)
+        left += (right - left - diameter) // 2
+        top += (bottom - top - diameter) // 2
+        DllCall("gdi32\Ellipse", "Ptr", dc, "Int", left, "Int", top,
+            "Int", left + diameter, "Int", top + diameter)
+    }
+
+    static DrawMappingGlyph(button, dc, left, top, right, bottom, paintState, colors) {
+        if button.Enabled && (paintState & 0x41) { ; CDIS_SELECTED | CDIS_HOT
+            pen := DllCall("gdi32\GetStockObject", "Int", 8, "Ptr") ; NULL_PEN
+            DllCall("gdi32\SelectObject", "Ptr", dc, "Ptr", pen, "Ptr")
+            fill := (paintState & 1) ? colors.Pressed : colors.Hover
+            DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(fill))
+            this.DrawCircle(dc, left, top, right, bottom)
+        }
+
+        accent := button.Enabled ? colors.Accent : 0xA8989D
+        DllCall("gdi32\SetDCBrushColor", "Ptr", dc, "UInt", this.ColorRef(accent))
+        length := Round(8 * A_ScreenDPI / 96)
+        stroke := Max(1, Round(2 * A_ScreenDPI / 96))
+        centerX := (left + right) // 2
+        centerY := (top + bottom) // 2
+        DllCall("gdi32\PatBlt", "Ptr", dc, "Int", centerX - length // 2, "Int", centerY - stroke // 2,
+            "Int", length, "Int", stroke, "UInt", 0x00F00021) ; PATCOPY
+        if button.Text = "+"
+            DllCall("gdi32\PatBlt", "Ptr", dc, "Int", centerX - stroke // 2, "Int", centerY - length // 2,
+                "Int", stroke, "Int", length, "UInt", 0x00F00021)
     }
 
     static DrawIconLabel(dc, bounds, text, glyph, iconFontName, textFont) {
