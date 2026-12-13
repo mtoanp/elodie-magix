@@ -283,9 +283,9 @@ class HotkApp {
         this.FooterGap := 14
         footerY := this.MappingTop + this.MappingHeaderHeight + this.FooterGap
         footerButtonHeight := 38
-        updateButtonSize := 28
+        resetButtonSize := 28
         footerButtonY := footerY + 30
-        this.UpdateButtonOffset := 30 + (footerButtonHeight - updateButtonSize) // 2
+        this.ResetButtonOffset := 30 + (footerButtonHeight - resetButtonSize) // 2
         this.FooterHeight := 30 + footerButtonHeight + 24
         this.EmptyWindowHeight := footerY + this.FooterHeight
         this.WindowHeight := this.EmptyWindowHeight
@@ -296,26 +296,27 @@ class HotkApp {
         this.WindowFrameHeight := NumGet(frame, 12, "Int") - NumGet(frame, 4, "Int")
         version := this.Window.AddText("x" contentLeft " y" footerY " w106 h26 Center +0x200", "Version " AppVersion)
         version.SetFont("s9 italic c8054A8", "Segoe UI")
-        this.DefaultsButton := this.Window.AddButton("x" contentLeft " y" footerButtonY
-            " w106 h" footerButtonHeight " +0x4000", Chr(0x21BA) " Reset")
-        this.DefaultsButton.SetFont("s10", "Segoe UI Symbol")
-        this.DefaultsButton.OnEvent("Click", ObjBindMethod(this, "UseDefaults"))
+        this.CheckUpdatesButton := this.Window.AddButton("x" contentLeft " y" footerButtonY
+            " w106 h" footerButtonHeight " +0x4000", Chr(0xE896) " Update")
+        this.CheckUpdatesButton.SetFont("s12", "Segoe MDL2 Assets")
+        this.CheckUpdatesButton.OnEvent("Click", ObjBindMethod(this, "CheckForUpdates"))
         signature := this.Window.AddText("x" (contentRight - 128) " y" footerY " w128 h26 Center cB85C7A", "Toan")
         signature.SetFont("s14", "Segoe Script")
         copyright := this.Window.AddText("x" (centerX - 44) " y" footerY " w88 h26 Center +0x200 BackgroundTrans",
         "@2026")
         copyright.SetFont("s7 cE8B200", "Segoe Script")
         this.FooterLabels := [version, signature, copyright]
-        this.CheckUpdatesButton := this.Window.AddButton("x" (centerX - updateButtonSize // 2)
-        " y" (footerY + this.UpdateButtonOffset) " w" updateButtonSize " h" updateButtonSize, Chr(0xE896))
-        this.CheckUpdatesButton.SetFont("s11", "Segoe MDL2 Assets")
-        this.CheckUpdatesButton.OnEvent("Click", ObjBindMethod(this, "CheckForUpdates"))
+        this.ResetButton := this.Window.AddButton("x" (centerX - resetButtonSize // 2)
+        " y" (footerY + this.ResetButtonOffset) " w" resetButtonSize " h" resetButtonSize " Center", Chr(0x21BA))
+        this.ResetButton.SetFont("s12", "Segoe UI Symbol")
+        this.ResetButton.OnEvent("Click", ObjBindMethod(this, "UseDefaults"))
         this.SaveButton := this.Window.AddButton("x" (contentRight - 106) " y" footerButtonY
         " w106 h" footerButtonHeight " Default", "Save")
+        this.SaveButton.SetFont("s12", "Segoe UI")
         this.SaveButton.OnEvent("Click", ObjBindMethod(this, "Apply"))
         this.CustomDraw.Add(this.Status, ObjBindMethod(this, "DrawStatus"))
-        this.CustomDraw.Add(this.DefaultsButton, ObjBindMethod(this, "DrawUtilityButton"))
-        this.CustomDraw.Add(this.CheckUpdatesButton, ObjBindMethod(this, "DrawUpdateButton"))
+        this.CustomDraw.Add(this.CheckUpdatesButton, ObjBindMethod(this, "DrawUtilityButton"))
+        this.CustomDraw.Add(this.ResetButton, ObjBindMethod(this, "DrawUpdateButton"))
         this.CustomDraw.Add(this.AddMappingButton,
             ObjBindMethod(this, "DrawMappingButton", GuiTheme.AddMappingButtonColors))
         this.CustomDraw.Add(this.SaveButton, ObjBindMethod(this, "DrawSaveButton"))
@@ -333,7 +334,7 @@ class HotkApp {
         this.Tooltips.Add(this.StartupGreetingButton, "Show today's message when Magix starts")
         this.Tooltips.Add(this.CheckUpdatesButton, "Check for updates")
         this.Tooltips.Add(this.AddMappingButton, "Add custom mapping")
-        this.Tooltips.Add(this.DefaultsButton, "Reset all shortcuts to defaults")
+        this.Tooltips.Add(this.ResetButton, "Reset all shortcuts to defaults")
         this.Tooltips.Add(this.ShortcutInfo, this.ShortcutHints[1] "`n" this.ShortcutHints[2])
     }
 
@@ -406,9 +407,9 @@ class HotkApp {
         footerY := this.MappingTop + panelHeight + this.FooterGap
         for label in this.FooterLabels
             label.Move(, footerY)
-        for button in [this.DefaultsButton, this.SaveButton]
+        for button in [this.CheckUpdatesButton, this.SaveButton]
             button.Move(, footerY + 30)
-        this.CheckUpdatesButton.Move(, footerY + this.UpdateButtonOffset)
+        this.ResetButton.Move(, footerY + this.ResetButtonOffset)
         this.WindowHeight := footerY + this.FooterHeight
         if this.Visible || show {
             this.Window.Show((show ? "" : "NA ") "w" this.WindowWidth " h" this.WindowHeight)
@@ -756,12 +757,22 @@ class HotkApp {
     }
 
     UseDefaults(*) {
-        try this.Pending := HotkeySpec.Validate(this.DefaultKeys)
+        try values := HotkeySpec.Validate(this.DefaultKeys)
         catch as err {
             this.SetStatus("Invalid default shortcuts", true, err.Message)
             return
         }
-        this.PendingEnabled := HotkeySpec.EnabledDefaults()
+        enabled := HotkeySpec.EnabledDefaults()
+        for action, isEnabled in this.PendingEnabled {
+            if !(action is Integer)
+                continue
+            output := HotkeySpec.MappingOutput(action)
+            values[action] := this.Pending.Get(action, "")
+            values[output] := this.Pending.Get(output, "")
+            enabled[action] := isEnabled
+        }
+        this.Pending := values
+        this.PendingEnabled := enabled
         this.PendingMonitorDirection := 1
         this.LayoutMappings()
         this.RefreshFields()
@@ -826,7 +837,7 @@ class HotkApp {
         field.SetDisplay("Press keys...", true, true)
         if this.Visible
             field.Focus()
-        this.DefaultsButton.Enabled := false
+        this.ResetButton.Enabled := false
         this.SetStatus("Press keys; Esc cancels")
         ; Suspend only this script's action bindings. Suppress the captured key,
         ; keeping modifiers visible so their logical down/up state stays balanced.
@@ -954,7 +965,7 @@ class HotkApp {
         }
         Suspend(false)
         this.RefreshFields()
-        this.DefaultsButton.Enabled := true
+        this.ResetButton.Enabled := true
         this.RefreshSettingsButtons()
     }
 
