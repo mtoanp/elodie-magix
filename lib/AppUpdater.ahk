@@ -1,4 +1,5 @@
 #Requires AutoHotkey v2.0
+#Include %A_LineFile%\..\GuiInputField.ahk
 
 ; UI and process orchestration stay in AHK. Windows PowerShell 5.1 performs
 ; network, Authenticode and transactional file operations off the GUI thread.
@@ -57,6 +58,7 @@ class AppUpdater {
     OpenDialog() {
         this.Dialog := Gui("+Owner" this.App.Window.Hwnd " -MinimizeBox -MaximizeBox", "Elodie Magix updates")
         this.Dialog.BackColor := "FFF8FB"
+        this.Draw := GuiCustomDraw(this.Dialog)
         this.Dialog.SetFont("s17 cC25478", "Segoe Script")
         this.Dialog.AddText("x24 y18 w512 h40", "A little more Magix")
         this.Dialog.SetFont("s10 c344054", "Segoe UI")
@@ -65,8 +67,9 @@ class AppUpdater {
         this.LatestVersionLabel := this.Dialog.AddText("x292 y64 w244 h28 Right +0x200 c8863B8", "Latest: ...")
         for label in [this.CurrentVersionLabel, this.LatestVersionLabel]
             label.SetFont("s11", "Segoe Script")
-        this.Notes := this.Dialog.AddEdit("x24 y106 w512 h244 ReadOnly BackgroundFFFFFF",
-            "Checking GitHub for updates...")
+        this.Notes := GuiInputField(this.Dialog, this.Draw, 24, 106, 512, 244, "FFF8FB", "scroll").Edit
+        this.Notes.Opt("+ReadOnly")
+        this.Notes.Value := "Checking GitHub for updates..."
         this.ProgressText := this.Dialog.AddText("x24 y370 w376 h32 c8863B8", "Checking for updates...")
         this.ProgressText.SetFont("s9", "Segoe UI")
         this.Progress := this.Dialog.AddProgress("x24 y402 w512 h8 c8863B8 BackgroundF1EFF9 +0x8")
@@ -78,7 +81,6 @@ class AppUpdater {
         this.ViewButton.OnEvent("Click", (*) => this.ViewRelease())
         this.Dialog.OnEvent("Close", ObjBindMethod(this, "Close"))
         this.Dialog.OnEvent("Escape", ObjBindMethod(this, "Close"))
-        this.Draw := GuiCustomDraw(this.Dialog)
         this.Draw.Add(this.UpdateButton, (button, data) => GuiTheme.DrawSaveButton(button, data, true))
         this.Draw.Add(this.ViewButton, (control, data) => GuiTheme.DrawUtilityButton(control, data))
         this.App.Window.Opt("+Disabled")

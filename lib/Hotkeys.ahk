@@ -161,14 +161,14 @@ class HotkeySpec {
         return active
     }
 
-    static Display(value) {
+    static Display(value, keySeparator := " + ") {
         if value = ""
             return ""
         try normalized := this.NormalizeMapping(value)
         catch
             return value
         strokes := StrSplit(normalized, " ")
-        return strokes.Length = 1 ? this.DisplayStroke(strokes[1], " + ")
+        return strokes.Length = 1 ? this.DisplayStroke(strokes[1], keySeparator)
             : this.DisplayStroke(strokes[1], "+") ", " this.DisplayStroke(strokes[2], "+")
     }
 

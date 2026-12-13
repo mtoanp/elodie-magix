@@ -30,6 +30,7 @@
 #Include %A_LineFile%\..\lib\WindowPinning.ahk
 #Include %A_LineFile%\..\lib\WindowFeedback.ahk
 #Include %A_LineFile%\..\lib\GuiTheme.ahk
+#Include %A_LineFile%\..\lib\GuiInputField.ahk
 #Include %A_LineFile%\..\lib\StartupManager.ahk
 #Include %A_LineFile%\..\lib\StartupGreeting.ahk
 #Include %A_LineFile%\..\lib\ControlTooltips.ahk
@@ -154,6 +155,7 @@ class HotkApp {
         contentRight := contentLeft + contentWidth
         this.ContentLeft := contentLeft
         this.RightControlEdge := contentRight + 8
+        this.ShortcutRight := this.RightControlEdge - 36
         this.PanelRight := contentRight + panelPadding
         this.WindowWidth := panelLeft + this.PanelRight
         centerX := this.WindowWidth // 2
@@ -162,6 +164,7 @@ class HotkApp {
         this.Window := Gui("-MaximizeBox -MinimizeBox",
             GetAppMetadataValue("Name", "Elodie Magix", "ProductName"))
         this.Window.BackColor := "FFF8FB"
+        this.CustomDraw := GuiCustomDraw(this.Window)
         this.Window.SetFont("s18 cC25478", "Segoe Script")
         heading := this.Window.AddText("x" contentLeft " y20 h44",
             GetAppMetadataValue("HeaderTitle", "For Elodie, my love"))
@@ -205,18 +208,21 @@ class HotkApp {
         this.Fields := Map()
         this.FieldKeys := Map()
         this.EnableButtons := Map()
-        this.ClearButtons := Map()
         this.RowBackgrounds := Map()
         this.Tooltips := ControlTooltips(this.Window)
         actionHelp := Map(
+            "PreviousDesktop", "Switch to previous virtual desktop",
+            "NextDesktop", "Switch to next virtual desktop",
             "NextMonitor", "Move the active window to other monitor",
             "SwapMonitors", "Swap active monitor and the next monitor",
             "ToggleAllDesktops", "Pin or unpin the active window across all virtual desktops",
             "ToggleSecondScreen", "Switch between Extend and PC screen only")
         groupColors := ["F8EDF3", "F1EFF9", "EDF6F2"]
-        rowSpacing := 38
-        groupGap := 12
+        fieldHeight := GuiInputField.ShortcutHeight
+        rowSpacing := fieldHeight + 6
+        groupGap := 14
         firstRowY := 156
+        fieldX := contentLeft + 120
         for index, action in HotkeySpec.BuiltInActions {
             groupIndex := (index - 1) // 2 + 1
             groupColor := groupColors[groupIndex]
@@ -225,8 +231,7 @@ class HotkApp {
             if Mod(index, 2)
                 groupBackground := this.Window.AddText(panelOptions " y" (y - 8)
                 " h1 +0x4000000 Background" groupColor, "")
-            field := this.AddCaptureField(action, contentLeft + 120, y, 196)
-            field.GetPos(, , , &fieldHeight)
+            this.AddCaptureField(action, fieldX, y, this.ShortcutRight - fieldX, groupColor)
             if Mod(index, 2) {
                 groupBackground.Move(, , , rowSpacing + fieldHeight + 16)
                 GuiTheme.RoundPanel(groupBackground)
@@ -275,8 +280,14 @@ class HotkApp {
         this.MappingScrollBar := this.Window.AddCustom("ClassScrollBar x" (this.PanelRight + 1) " y"
         (this.MappingTop + this.MappingHeaderHeight) " w14 h1 Hidden +Tabstop +0x1")
 
-        footerY := this.MappingTop + this.MappingHeaderHeight + 8
-        this.EmptyWindowHeight := footerY + 82
+        this.FooterGap := 14
+        footerY := this.MappingTop + this.MappingHeaderHeight + this.FooterGap
+        footerButtonHeight := 38
+        updateButtonSize := 28
+        footerButtonY := footerY + 30
+        this.UpdateButtonOffset := 30 + (footerButtonHeight - updateButtonSize) // 2
+        this.FooterHeight := 30 + footerButtonHeight + 24
+        this.EmptyWindowHeight := footerY + this.FooterHeight
         this.WindowHeight := this.EmptyWindowHeight
         frame := Buffer(16, 0)
         style := DllCall("GetWindowLongW", "Ptr", this.Window.Hwnd, "Int", -16, "UInt")
@@ -285,8 +296,8 @@ class HotkApp {
         this.WindowFrameHeight := NumGet(frame, 12, "Int") - NumGet(frame, 4, "Int")
         version := this.Window.AddText("x" contentLeft " y" footerY " w106 h26 Center +0x200", "Version " AppVersion)
         version.SetFont("s9 italic c8054A8", "Segoe UI")
-        this.DefaultsButton := this.Window.AddButton("x" contentLeft " y" (footerY + 30) " w106 h28 +0x4000",
-        Chr(0x21BA) " Reset")
+        this.DefaultsButton := this.Window.AddButton("x" contentLeft " y" footerButtonY
+            " w106 h" footerButtonHeight " +0x4000", Chr(0x21BA) " Reset")
         this.DefaultsButton.SetFont("s10", "Segoe UI Symbol")
         this.DefaultsButton.OnEvent("Click", ObjBindMethod(this, "UseDefaults"))
         signature := this.Window.AddText("x" (contentRight - 128) " y" footerY " w128 h26 Center cB85C7A", "Toan")
@@ -295,14 +306,13 @@ class HotkApp {
         "@2026")
         copyright.SetFont("s7 cE8B200", "Segoe Script")
         this.FooterLabels := [version, signature, copyright]
-        this.CheckUpdatesButton := this.Window.AddButton("x" (centerX - 14) " y" (footerY + 30) " w28 h28",
-        Chr(0xE896))
+        this.CheckUpdatesButton := this.Window.AddButton("x" (centerX - updateButtonSize // 2)
+        " y" (footerY + this.UpdateButtonOffset) " w" updateButtonSize " h" updateButtonSize, Chr(0xE896))
         this.CheckUpdatesButton.SetFont("s11", "Segoe MDL2 Assets")
         this.CheckUpdatesButton.OnEvent("Click", ObjBindMethod(this, "CheckForUpdates"))
-        this.SaveButton := this.Window.AddButton("x" (contentRight - 106) " y" (footerY + 30) " w106 h28 Default",
-        "Save")
+        this.SaveButton := this.Window.AddButton("x" (contentRight - 106) " y" footerButtonY
+        " w106 h" footerButtonHeight " Default", "Save")
         this.SaveButton.OnEvent("Click", ObjBindMethod(this, "Apply"))
-        this.CustomDraw := GuiCustomDraw(this.Window)
         this.CustomDraw.Add(this.Status, ObjBindMethod(this, "DrawStatus"))
         this.CustomDraw.Add(this.DefaultsButton, ObjBindMethod(this, "DrawUtilityButton"))
         this.CustomDraw.Add(this.CheckUpdatesButton, ObjBindMethod(this, "DrawUpdateButton"))
@@ -323,21 +333,17 @@ class HotkApp {
         this.Tooltips.Add(this.StartupGreetingButton, "Show today's message when Magix starts")
         this.Tooltips.Add(this.CheckUpdatesButton, "Check for updates")
         this.Tooltips.Add(this.AddMappingButton, "Add custom mapping")
+        this.Tooltips.Add(this.DefaultsButton, "Reset all shortcuts to defaults")
         this.Tooltips.Add(this.ShortcutInfo, this.ShortcutHints[1] "`n" this.ShortcutHints[2])
     }
 
-    AddCaptureField(key, x, y, width) {
-        field := this.Window.AddEdit("x" x " y" y " w" width
-            " r1 Center ReadOnly BackgroundFFFFFF +0x4000000")
+    AddCaptureField(key, x, y, width, backdrop, placeholder := "Set shortcut") {
+        field := GuiInputField(this.Window, this.CustomDraw, x, y, width, GuiInputField.ShortcutHeight,
+            backdrop, "single", placeholder, ObjBindMethod(this, "Clear", key), this.Tooltips)
+        field.Edit.Opt("+ReadOnly")
         this.Fields[key] := field
-        this.FieldKeys[field.Hwnd] := key
-        field.GetPos(, , , &height)
-        ; A shorter text box lifts the glyph slightly without covering the border.
-        clear := this.Window.AddText("x" (x + width - 26) " y" (y + 1) " w24 h" (height - 6)
-        " Center +0x200 BackgroundFFFFFF cC73B55", Chr(0xD7))
-        clear.SetFont("s22", "Segoe UI")
-        clear.OnEvent("Click", ObjBindMethod(this, "Clear", key))
-        this.ClearButtons[key] := clear
+        for control in field.Targets
+            this.FieldKeys[control.Hwnd] := key
         return field
     }
 
@@ -354,18 +360,23 @@ class HotkApp {
 
     CreateMappingRow(action, y) {
         output := HotkeySpec.MappingOutput(action)
-        triggerField := this.AddCaptureField(action, this.ContentLeft + 16, y, 128)
-        triggerField.GetPos(, , , &height)
-        outputField := this.AddCaptureField(output, this.ContentLeft + 172, y, 144)
-        arrow := this.Window.AddText("x" (this.ContentLeft + 144) " y" y " w28 h" height
-        " Center +0x200 c8863B8 Background" this.MappingColor, Chr(0x2192))
+        height := GuiInputField.ShortcutHeight
+        triggerX := this.ContentLeft + 16
+        arrowWidth := 20
+        fieldWidth := (this.ShortcutRight - triggerX - arrowWidth) // 2
+        arrowX := triggerX + fieldWidth
+        triggerField := this.AddCaptureField(action, triggerX, y, fieldWidth, this.MappingColor, "Trigger shortcut")
+        outputField := this.AddCaptureField(output, arrowX + arrowWidth, y, fieldWidth, this.MappingColor,
+            "Action shortcut")
+        arrow := this.Window.AddText("x" arrowX " y" y " w" arrowWidth " h" height
+            " Center +0x200 c8863B8 Background" this.MappingColor, Chr(0x2192))
         arrow.SetFont("s14", "Segoe UI Symbol")
         remove := this.Window.AddButton("x" (this.ContentLeft - 6) " y" y " w18 h" height, Chr(0x2212))
         remove.OnEvent("Click", ObjBindMethod(this, "RemoveMapping", action))
+        this.Tooltips.Add(remove, "Remove custom mapping")
         this.CustomDraw.Add(remove, ObjBindMethod(this, "DrawMappingButton", GuiTheme.RemoveMappingButtonColors))
         enable := this.AddEnableButton(action, y, height, this.MappingColor)
-        return { Controls: [remove, triggerField, arrow, outputField, enable],
-            ClearButtons: [this.ClearButtons[action], this.ClearButtons[output]] }
+        return { Controls: [remove, arrow, enable], Fields: [triggerField, outputField] }
     }
 
     LayoutMappings(revealLast := false, show := false) {
@@ -392,12 +403,13 @@ class HotkApp {
         DllCall("SetWindowPos", "Ptr", this.MappingBackground.Hwnd, "Ptr", 1,
             "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13) ; HWND_BOTTOM
 
-        footerY := this.MappingTop + panelHeight + 8
+        footerY := this.MappingTop + panelHeight + this.FooterGap
         for label in this.FooterLabels
             label.Move(, footerY)
-        for button in [this.DefaultsButton, this.CheckUpdatesButton, this.SaveButton]
+        for button in [this.DefaultsButton, this.SaveButton]
             button.Move(, footerY + 30)
-        this.WindowHeight := footerY + 82
+        this.CheckUpdatesButton.Move(, footerY + this.UpdateButtonOffset)
+        this.WindowHeight := footerY + this.FooterHeight
         if this.Visible || show {
             this.Window.Show((show ? "" : "NA ") "w" this.WindowWidth " h" this.WindowHeight)
             WinGetPos(, &y, , &height, this.Window.Hwnd)
@@ -430,11 +442,8 @@ class HotkApp {
                     control.Move(, y)
                 control.Visible := visible
             }
-            for control in row.ClearButtons {
-                if visible
-                    control.Move(, y + 1)
-                control.Visible := visible
-            }
+            for field in row.Fields
+                field.Place(y, visible)
         }
         if page < count {
             info := Buffer(28) ; SCROLLINFO with SIF_RANGE | SIF_PAGE | SIF_POS.
@@ -619,12 +628,9 @@ class HotkApp {
     RefreshFields() {
         for action, enabled in this.PendingEnabled {
             output := HotkeySpec.MappingOutput(action)
-            if output = ""
-                this.RefreshField(action, enabled)
-            else {
-                this.RefreshField(action, enabled, 4)
-                this.RefreshField(output, enabled, 4)
-            }
+            this.RefreshField(action, enabled, output != "")
+            if output != ""
+                this.RefreshField(output, enabled, true)
             enableIcon := this.EnableButtons[action]
             enableIcon.Text := Chr(0xE73E) ; Check mark in the built-in Windows icon font.
             enableIcon.SetFont("s13 bold c" (enabled ? "358A5B" : "98A2B3"), "Segoe MDL2 Assets")
@@ -632,24 +638,9 @@ class HotkApp {
         }
     }
 
-    RefreshField(key, enabled, leftMargin := 28) {
-        field := this.Fields[key]
-        background := enabled ? "FFFFFF" : "ECEEF1"
-        field.Value := HotkeySpec.Display(this.Pending[key])
-        field.Enabled := enabled
-        field.Opt("Background" background)
-        field.SetFont("c" (enabled ? "344054" : "98A2B3"))
-        leftPixels := Round(leftMargin * A_ScreenDPI / 96)
-        rightPixels := Round(28 * A_ScreenDPI / 96)
-        SendMessage(0x00D3, 3, leftPixels | (rightPixels << 16), field.Hwnd)
-        this.ClearButtons[key].Opt("Background" background)
-        this.RaiseOverlay(this.ClearButtons[key])
-    }
-
-    RaiseOverlay(control) {
-        ; WS_CLIPSIBLINGS on the edit plus HWND_TOP here keeps icons above repaints.
-        DllCall("SetWindowPos", "Ptr", control.Hwnd, "Ptr", 0, "Int", 0, "Int", 0,
-            "Int", 0, "Int", 0, "UInt", 0x13) ; NOSIZE | NOMOVE | NOACTIVATE
+    RefreshField(key, enabled, compact) {
+        text := HotkeySpec.Display(this.Pending[key], compact ? "+" : " + ")
+        this.Fields[key].SetDisplay(text, enabled)
     }
 
     ToggleActionEnabled(action, *) {
@@ -811,7 +802,8 @@ class HotkApp {
     }
 
     BeginCapture(fieldKey, *) {
-        if !this.Fields[fieldKey].Enabled
+        field := this.Fields[fieldKey]
+        if !field.Edit.Enabled
             return
         if this.Capturing {
             if this.CaptureField = fieldKey
@@ -831,10 +823,9 @@ class HotkApp {
             if GetKeyState(name, "P")
                 this.Pressed[Format("sc{:03X}", GetKeySC(name))] := GetKeyVK(name)
         }
-        this.Fields[fieldKey].Value := "Press a shortcut..."
-        this.Fields[fieldKey].SetFont("cC25478")
+        field.SetDisplay("Press keys...", true, true)
         if this.Visible
-            this.Fields[fieldKey].Focus()
+            field.Focus()
         this.DefaultsButton.Enabled := false
         this.SetStatus("Press keys; Esc cancels")
         ; Suspend only this script's action bindings. Suppress the captured key,
@@ -891,7 +882,8 @@ class HotkApp {
             && token = this.CaptureStrokeKey {
             this.CaptureFirst := this.CaptureResult
             this.CaptureResult := ""
-            this.Fields[this.CaptureField].Value := HotkeySpec.Display(this.CaptureFirst) ", ..."
+            text := HotkeySpec.Display(this.CaptureFirst, "+") ", " Chr(0x2026)
+            this.Fields[this.CaptureField].SetDisplay(text, true, true)
             this.SetStatus("Next keys or wait")
             hook.Timeout := 10
             SetTimer(this.CaptureTimer, -HotkeySpec.SequenceTimeout)
@@ -967,11 +959,17 @@ class HotkApp {
     }
 
     OnFieldClick(wParam, lParam, message, hwnd) {
-        ; Read-only Edit controls have no Click event. Monitor mouse-down so an
-        ; already-focused field can also start capture again after a shortcut.
         this.CancelCaptureOutside(hwnd)
-        if message = 0x0201 && this.FieldKeys.Has(hwnd)
-            this.BeginCapture(this.FieldKeys[hwnd])
+        fieldKey := this.FieldKeys.Get(hwnd, "")
+        ; Mouse-down also starts capture for an edit that already has focus.
+        if message = 0x0201 && fieldKey != "" && this.Fields[fieldKey].Edit.Enabled {
+            this.BeginCapture(fieldKey)
+        } else {
+            focusedKey := this.FieldKeys.Get(DllCall("GetFocus", "Ptr"), "")
+            ; Move focus to the toolbar label so the dialog won't advance to another edit.
+            if focusedKey != "" && focusedKey != fieldKey
+                DllCall("SetFocus", "Ptr", this.ShortcutInfo.Hwnd, "Ptr")
+        }
     }
 
     OnCaptureMouseClick(*) {
@@ -982,7 +980,7 @@ class HotkApp {
     }
 
     CancelCaptureOutside(hwnd) {
-        if this.Capturing && hwnd != this.Fields[this.CaptureField].Hwnd {
+        if this.Capturing && this.FieldKeys.Get(hwnd, "") != this.CaptureField {
             if this.FieldKeys.Has(hwnd) && this.CaptureFirst != "" && this.CaptureResult = ""
             && !this.CaptureCancelled
                 this.FinishCapture()

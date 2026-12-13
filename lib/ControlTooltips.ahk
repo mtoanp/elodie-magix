@@ -1,4 +1,5 @@
 #Requires AutoHotkey v2.0
+#Include %A_LineFile%\..\GuiTheme.ahk
 
 class ControlTooltips {
     __New(window, delayMs := 150) {
@@ -60,8 +61,16 @@ class ControlTooltips {
         NumPut("Ptr", textBuffer.Ptr, info, 24 + 3 * A_PtrSize)
         if !SendMessage(0x0432, 0, info.Ptr, this.Hwnd) ; TTM_ADDTOOLW
             throw Error("Could not attach a tooltip.")
-        ; The native tooltip retains the string pointer until the window is destroyed.
-        this.Tools[control.Hwnd] := {Info: info, Text: textBuffer}
+        ; The native tooltip retains the string pointer while the tool is registered.
+        this.Tools[control.Hwnd] := { Info: info, Text: textBuffer }
+    }
+
+    Remove(control) {
+        if !this.Tools.Has(control.Hwnd)
+            return
+        entry := this.Tools[control.Hwnd]
+        SendMessage(0x0433, 0, entry.Info.Ptr, this.Hwnd) ; TTM_DELTOOLW
+        this.Tools.Delete(control.Hwnd)
     }
 
     Hide() {
