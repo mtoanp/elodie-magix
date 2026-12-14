@@ -3,7 +3,7 @@
 
 ; A rounded frame around a native Edit, with room for an optional clear action.
 class GuiInputField {
-    static ShortcutHeight := 36
+    static ShortcutHeight := 32
     static Colors := {
         Normal: {Border: "D9C6E5", Fill: "FFFCFE", Text: "40334E", Clear: "95647B"},
         Focused: {Border: "A37BC2", Fill: "F0E4FB", Text: "40334E", Clear: "8054A8"},

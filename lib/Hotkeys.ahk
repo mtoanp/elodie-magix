@@ -2,11 +2,11 @@
 
 class HotkeySpec {
     static BuiltInActions := ["PreviousDesktop", "NextDesktop", "NextMonitor", "SwapMonitors",
-        "ToggleAllDesktops", "ToggleSecondScreen"]
+        "ToggleAllDesktops", "ToggleSecondScreen", "RestartSnippingTool"]
     static Labels := Map("NextDesktop", "Next Desktop",
         "PreviousDesktop", "Prev Desktop", "NextMonitor", "Switch Monitor",
         "SwapMonitors", "Swap Monitors", "ToggleAllDesktops", "Pin Window",
-        "ToggleSecondScreen", "Second Screen")
+        "ToggleSecondScreen", "Second Screen", "RestartSnippingTool", "Restart Snipping Tool")
     static SequenceTimeout := 1500
     static ModifierSymbols := Map(0x10, "+", 0x11, "^", 0x12, "!", 0x5B, "#", 0x5C, "#",
         0xA0, "+", 0xA1, "+", 0xA2, "^", 0xA3, "^", 0xA4, "!", 0xA5, "!")

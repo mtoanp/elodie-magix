@@ -17,9 +17,17 @@ and toggle external displays. Shortcuts can be changed in the app.
 | Swap monitors              | `Alt + '`   |
 | Pin or unpin active window | `Alt + (`   |
 | Toggle second screen       | `Alt + -`   |
+| Restart Snipping Tool      | Unassigned  |
 
 Action shortcuts use the French AZERTY number row without Shift. The second
 screen shortcut toggles between **Extend** and **PC screen only**.
+
+The **Restart Snipping Tool** card above **Custom** has a button on the left and
+a shortcut field on the right. Click the field, press your shortcut, then click
+**Save**. The button or saved shortcut force-stops `SnippingTool.exe` and
+`ScreenClippingHost.exe` silently, without administrator privileges. The feedback
+area reports success or an error. Press `Win + Shift + S` afterward to let Windows
+relaunch screen snipping normally.
 
 ## With AHK++
 

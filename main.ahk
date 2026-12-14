@@ -26,6 +26,7 @@
 #Include %A_LineFile%\..\lib\Hotkeys.ahk
 #Include %A_LineFile%\..\lib\MonitorMover.ahk
 #Include %A_LineFile%\..\lib\DisplayProjection.ahk
+#Include %A_LineFile%\..\lib\SnippingTool.ahk
 #Include %A_LineFile%\..\lib\DesktopCycler.ahk
 #Include %A_LineFile%\..\lib\WindowPinning.ahk
 #Include %A_LineFile%\..\lib\WindowFeedback.ahk
@@ -64,7 +65,8 @@ class HotkApp {
             "NextMonitor", ObjBindMethod(this, "MoveMonitor"),
             "SwapMonitors", ObjBindMethod(this, "SwapMonitors"),
             "ToggleAllDesktops", ObjBindMethod(this, "ToggleAllDesktops"),
-            "ToggleSecondScreen", ObjBindMethod(this, "ToggleSecondScreen")))
+            "ToggleSecondScreen", ObjBindMethod(this, "ToggleSecondScreen"),
+            "RestartSnippingTool", ObjBindMethod(this, "RestartSnippingTool")))
         this.Pending := this.DefaultKeys.Clone()
         this.PendingEnabled := HotkeySpec.EnabledDefaults()
         this.MonitorDirection := 1
@@ -224,6 +226,8 @@ class HotkApp {
         firstRowY := 156
         fieldX := contentLeft + 120
         for index, action in HotkeySpec.BuiltInActions {
+            if action = "RestartSnippingTool" ; This action has its own card below.
+                continue
             groupIndex := (index - 1) // 2 + 1
             groupColor := groupColors[groupIndex]
             y := firstRowY + (index - 1) * rowSpacing + (groupIndex - 1) * groupGap
@@ -256,8 +260,25 @@ class HotkApp {
                 DllCall("SetWindowPos", "Ptr", groupBackground.Hwnd, "Ptr", 1,
                     "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13) ; HWND_BOTTOM
         }
-        this.MappingTop := firstRowY + HotkeySpec.BuiltInActions.Length * rowSpacing
+        snippingTop := firstRowY + groupColors.Length * 2 * rowSpacing
             + groupColors.Length * groupGap - 8
+        this.SnippingToolColor := "EFF3FA"
+        snippingHeight := fieldHeight + 10
+        this.SnippingToolBackground := this.Window.AddText(panelOptions " y" snippingTop
+            " h" snippingHeight " +0x4000000 Background" this.SnippingToolColor, "")
+        snippingY := snippingTop + (snippingHeight - fieldHeight) // 2
+        snippingFieldX := contentLeft + 172
+        this.SnippingToolButton := this.Window.AddButton("x" contentLeft " y" (snippingTop + (snippingHeight - 30) // 2
+        )
+        " w164 h30", "Restart Snipping Tool")
+        this.SnippingToolButton.OnEvent("Click", (*) => this.RestartSnippingTool())
+        this.AddCaptureField("RestartSnippingTool", snippingFieldX, snippingY,
+            this.ShortcutRight - snippingFieldX, this.SnippingToolColor)
+        this.AddEnableButton("RestartSnippingTool", snippingY, fieldHeight, this.SnippingToolColor)
+        GuiTheme.RoundPanel(this.SnippingToolBackground)
+        DllCall("SetWindowPos", "Ptr", this.SnippingToolBackground.Hwnd, "Ptr", 1,
+            "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13) ; HWND_BOTTOM
+        this.MappingTop := snippingTop + snippingHeight + 4
         mappingHeaderTopPadding := 8
         this.MappingHeaderHeight := mappingHeaderTopPadding + 25
         this.MappingRowSpacing := rowSpacing
@@ -316,6 +337,7 @@ class HotkApp {
         this.SaveButton.OnEvent("Click", ObjBindMethod(this, "Apply"))
         this.CustomDraw.Add(this.Status, ObjBindMethod(this, "DrawStatus"))
         this.CustomDraw.Add(this.CheckUpdatesButton, ObjBindMethod(this, "DrawUtilityButton"))
+        this.CustomDraw.Add(this.SnippingToolButton, ObjBindMethod(this, "DrawSnippingToolButton"))
         this.CustomDraw.Add(this.ResetButton, ObjBindMethod(this, "DrawUpdateButton"))
         this.CustomDraw.Add(this.AddMappingButton,
             ObjBindMethod(this, "DrawMappingButton", GuiTheme.AddMappingButtonColors))
@@ -333,6 +355,7 @@ class HotkApp {
         this.Tooltips.Add(this.ShowOnStartButton, "Show settings when Magix starts")
         this.Tooltips.Add(this.StartupGreetingButton, "Show today's message when Magix starts")
         this.Tooltips.Add(this.CheckUpdatesButton, "Check for updates")
+        this.Tooltips.Add(this.SnippingToolButton, "Reset screen snipping, then use Win + Shift + S")
         this.Tooltips.Add(this.AddMappingButton, "Add custom mapping")
         this.Tooltips.Add(this.ResetButton, "Reset all shortcuts to defaults")
         this.Tooltips.Add(this.ShortcutInfo, this.ShortcutHints[1] "`n" this.ShortcutHints[2])
@@ -548,6 +571,25 @@ class HotkApp {
         this.Updater.Check()
     }
 
+    RestartSnippingTool(hotkeyName := "", *) {
+        if this.Capturing
+            this.StopCapture()
+        ; Disabling a focused button can select the previous shortcut field.
+        if this.SnippingToolButton.Focused
+            DllCall("SetFocus", "Ptr", this.ShortcutInfo.Hwnd, "Ptr")
+        this.SnippingToolButton.Enabled := false
+        try {
+            SnippingTool.Restart()
+            this.SetSuccess("Snipping Tool reset")
+        } catch as err {
+            this.SetStatus("Snipping reset failed", true, err.Message)
+        } finally {
+            this.SnippingToolButton.Enabled := true
+        }
+        if hotkeyName != ""
+            KeyWait(RegExReplace(hotkeyName, "^[\$\^!+#]+"))
+    }
+
     RefreshStartupButton() {
         try enabled := this.Startup.IsEnabled()
         catch
@@ -721,6 +763,10 @@ class HotkApp {
 
     DrawUtilityButton(button, notification) {
         return GuiTheme.DrawUtilityButton(button, notification)
+    }
+
+    DrawSnippingToolButton(button, notification) {
+        return GuiTheme.DrawUtilityButton(button, notification, false, , this.SnippingToolColor)
     }
 
     DrawUpdateButton(button, notification) {
