@@ -1,19 +1,70 @@
 #Requires AutoHotkey v2.0
 
 class StartupGreeting {
-    __New(settings) {
+    __New(settings, repeatCallback := 0) {
         this.BackgroundPath := ResolveStarterBackground(settings, A_ScriptDir)
-        duration := settings.Get("StarterDuration", "5000")
-        this.Duration := IsInteger(duration) && duration > 0 && duration <= 0xFFFFFFFF
-            ? Integer(duration) : 5000
+        this.ApplySettings(settings)
         this.Window := 0
-        this.CloseTimer := ObjBindMethod(this, "Close")
+        this.CloseWindow := 0
+        this.CloseButton := 0
+        this.RepeatCallback := repeatCallback
+        this.CloseTimer := ObjBindMethod(this, "AutoClose")
+    }
+
+    static NormalizeSettings(settings, defaults := unset) {
+        if !IsSet(defaults)
+            defaults := Map("StarterAuto", true, "StarterLoop", 0,
+                "StarterDuration", 8000, "StarterPosition", "center", "StarterSize", 600)
+        values := defaults.Clone()
+        values["StarterAuto"] := defaults.Get("StarterAuto", true)
+        values["StarterLoop"] := defaults.Get("StarterLoop", 0)
+        automatic := StrLower(StartupGreeting.SettingValue(settings, "StarterAuto"))
+        if automatic = "true" || automatic = "1"
+            values["StarterAuto"] := true
+        else if automatic = "false" || automatic = "0"
+            values["StarterAuto"] := false
+        duration := StartupGreeting.SettingValue(settings, "StarterDuration")
+        if RegExMatch(duration, "^\d{1,10}$") {
+            duration := Integer(duration)
+            if duration > 0 && duration <= 0xFFFFFFFF
+                values["StarterDuration"] := duration
+        }
+        position := StrLower(StartupGreeting.SettingValue(settings, "StarterPosition"))
+        if position = "tl"
+            position := "topl"
+        if position = "center" || position = "br" || position = "bl" || position = "topl" || position = "tr"
+            values["StarterPosition"] := position
+        size := StartupGreeting.SettingValue(settings, "StarterSize")
+        if RegExMatch(size, "^[1-9]\d{0,8}$")
+            values["StarterSize"] := Integer(size)
+        delay := StartupGreeting.SettingValue(settings, "StarterLoop")
+        if RegExMatch(delay, "^\d{1,10}$") {
+            delay := Integer(delay)
+            if delay <= 0xFFFFFFFF
+                values["StarterLoop"] := delay
+        }
+        return values
+    }
+
+    static SettingValue(settings, key) {
+        ; Starter values accept the inline comments used in app.ini.
+        return Trim(RegExReplace(settings.Get(key, ""), ";.*$"))
+    }
+
+    ApplySettings(settings) {
+        values := StartupGreeting.NormalizeSettings(settings)
+        this.Auto := values["StarterAuto"]
+        this.Duration := values["StarterDuration"]
+        this.Position := values["StarterPosition"]
+        this.Size := values["StarterSize"]
+        this.LoopDelay := values["StarterLoop"]
     }
 
     Show(message) {
         this.Close()
         ; The layered, non-activating window leaves the settings bar clickable underneath it.
         window := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x08080020", "Elodie Magix - Today msgs")
+        this.Window := window
         module := token := source := stream := 0
         try {
             module := DllCall("LoadLibraryW", "Str", "gdiplus.dll", "Ptr")
@@ -26,11 +77,10 @@ class StartupGreeting {
             this.LoadImage(&source, &stream)
             this.Present(window.Hwnd, source, message)
             DllCall("ShowWindow", "Ptr", window.Hwnd, "Int", 4) ; SW_SHOWNOACTIVATE
-            this.Window := window
+            this.ShowCloseButton(window)
             SetTimer(this.CloseTimer, -this.Duration)
         } catch {
-            window.Destroy()
-            this.Window := 0
+            this.Close()
             throw
         } finally {
             if source
@@ -44,8 +94,62 @@ class StartupGreeting {
         }
     }
 
-    Close() {
+    ShowCloseButton(window) {
+        ; A separate non-activating control keeps the image itself click-through.
+        closeWindow := Gui("+Owner" window.Hwnd " +AlwaysOnTop +ToolWindow -Caption +E0x08000000",
+            "Close today's message")
+        this.CloseWindow := closeWindow
+        closeWindow.BackColor := "8B1026"
+        closeWindow.SetFont("s24 bold c8B1026", "Segoe UI")
+        this.CloseButton := closeWindow.AddText("x0 y0 w36 h36 Center +0x200 Background8B1026", Chr(0xD7))
+        this.CloseButton.OnEvent("Click", ObjBindMethod(this, "Close"))
+        closeWindow.Show("Hide w36 h36")
+        WinGetPos(&x, &y, &width, , window.Hwnd)
+        WinGetPos(, , &buttonWidth, &buttonHeight, closeWindow.Hwnd)
+        this.ShapeCloseButton(closeWindow, buttonWidth, buttonHeight)
+        gap := Round(6 * DllCall("GetDpiForWindow", "Ptr", window.Hwnd, "UInt") / 96)
+        MonitorGetWorkArea(MonitorGetPrimary(), &left, &top, &right, &bottom)
+        buttonX := Max(left, Min(right - buttonWidth, x + Max(0, width - buttonWidth - gap)))
+        buttonY := Max(top, Min(bottom - buttonHeight, y + Min(gap, Max(0, width - buttonHeight))))
+        DllCall("SetWindowPos", "Ptr", closeWindow.Hwnd, "Ptr", -1,
+            "Int", buttonX, "Int", buttonY,
+            "Int", 0, "Int", 0, "UInt", 0x51) ; NOSIZE | NOACTIVATE | SHOWWINDOW
+    }
+
+    ShapeCloseButton(window, width, height) {
+        ; Clip the control to the X strokes, leaving all surrounding space transparent.
+        points := [[6, 9], [9, 6], [18, 15], [27, 6], [30, 9], [21, 18],
+            [30, 27], [27, 30], [18, 21], [9, 30], [6, 27], [15, 18]]
+        polygon := Buffer(points.Length * 8)
+        for index, point in points
+            NumPut("Int", Round(point[1] * width / 36), "Int", Round(point[2] * height / 36),
+                polygon, (index - 1) * 8)
+        region := DllCall("gdi32\CreatePolygonRgn", "Ptr", polygon, "Int", points.Length, "Int", 2, "Ptr")
+        if !region
+            throw OSError(A_LastError, "Preparing the message close icon")
+        if !DllCall("SetWindowRgn", "Ptr", window.Hwnd, "Ptr", region, "Int", true, "Int") {
+            errorCode := A_LastError
+            DllCall("gdi32\DeleteObject", "Ptr", region)
+            throw OSError(errorCode, "Shaping the message close icon")
+        }
+        ; Windows owns the region once it has been applied.
+    }
+
+    AutoClose() {
+        this.Close()
+        if this.Auto && this.LoopDelay && IsObject(this.RepeatCallback)
+            SetTimer(this.RepeatCallback, -this.LoopDelay)
+    }
+
+    Close(*) {
         SetTimer(this.CloseTimer, 0)
+        if IsObject(this.RepeatCallback)
+            SetTimer(this.RepeatCallback, 0)
+        if this.CloseWindow {
+            this.CloseWindow.Destroy()
+            this.CloseWindow := 0
+            this.CloseButton := 0
+        }
         if this.Window {
             this.Window.Destroy()
             this.Window := 0
@@ -72,17 +176,27 @@ class StartupGreeting {
     }
 
     Present(hwnd, image, message) {
-        this.Check(DllCall("gdiplus\GdipGetImageWidth", "Ptr", image, "UInt*", &imageWidth := 0),
-            "Reading the background width")
-        this.Check(DllCall("gdiplus\GdipGetImageHeight", "Ptr", image, "UInt*", &imageHeight := 0),
-            "Reading the background height")
         MonitorGetWorkArea(MonitorGetPrimary(), &left, &top, &right, &bottom)
-        scale := Min(440 * A_ScreenDPI / 96 / Max(imageWidth, imageHeight),
-            (right - left) / imageWidth, (bottom - top) / imageHeight)
-        width := Max(1, Round(imageWidth * scale))
-        height := Max(1, Round(imageHeight * scale))
+        ; The pixel size is a square side length, limited to the available work area.
+        width := height := Max(1, Min(this.Size, right - left, bottom - top))
+        x := left + (right - left - width) // 2
+        y := top + (bottom - top - height) // 2
+        switch this.Position {
+            case "br":
+                x := right - width
+                y := bottom - height
+            case "bl":
+                x := left
+                y := bottom - height
+            case "topl", "tl":
+                x := left
+                y := top
+            case "tr":
+                x := right - width
+                y := top
+        }
         position := Buffer(8)
-        NumPut("Int", left + (right - left - width) // 2, "Int", top + (bottom - top - height) // 2, position)
+        NumPut("Int", x, "Int", y, position)
         size := Buffer(8)
         NumPut("Int", width, "Int", height, size)
 

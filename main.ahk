@@ -35,6 +35,7 @@
 #Include %A_LineFile%\..\lib\GuiSection.ahk
 #Include %A_LineFile%\..\lib\StartupManager.ahk
 #Include %A_LineFile%\..\lib\StartupGreeting.ahk
+#Include %A_LineFile%\..\lib\StarterSettingsPopup.ahk
 #Include %A_LineFile%\..\lib\ControlTooltips.ahk
 #Include %A_LineFile%\..\lib\BuildMetadata.ahk
 #Include %A_LineFile%\..\lib\AppUpdater.ahk
@@ -53,11 +54,13 @@ class HotkApp {
         appIni := ReadAppIni()
         this.BackgroundImage := ReadIniSection(appIni, "Interface").Get("BackgroundImage", "true") = "true"
         this.DefaultKeys := HotkeySpec.Defaults(ReadIniSection(appIni, "DefaultKey"))
-        this.Starter := StartupGreeting(ReadIniSection(appIni, "Starter"))
+        starterDefaults := ReadIniSection(appIni, "Starter")
+        this.Starter := StartupGreeting(starterDefaults, ObjBindMethod(this, "ShowTodayMessage", true))
+        this.StarterMenu := 0
         this.StartupMessages := []
         for , message in ReadIniSection(appIni, "Message")
             this.StartupMessages.Push(message)
-        this.Store := ConfigStore(configPath, this.DefaultKeys)
+        this.Store := ConfigStore(configPath, this.DefaultKeys, starterDefaults)
         this.Startup := StartupManager()
         this.Desktops := DesktopCycler()
         this.Feedback := WindowFeedback()
@@ -77,7 +80,6 @@ class HotkApp {
         this.SavedEnabled := this.PendingEnabled.Clone()
         this.SavedMonitorDirection := this.MonitorDirection
         this.ShowOnStart := true
-        this.ShowGreetingOnStart := false
         this.Capturing := false
         this.Hook := 0
         this.CaptureTimer := ObjBindMethod(this, "FinishCapture")
@@ -112,14 +114,14 @@ class HotkApp {
             OnMessage(message, this.FieldClickCallback)
         OnExit(ObjBindMethod(this, "OnExit"))
         this.LoadConfiguration()
-        if this.ShowGreetingOnStart
+        if this.Starter.Auto
             this.ShowTodayMessage()
     }
 
     LoadConfiguration() {
         try {
+            this.Starter.ApplySettings(this.Store.LoadStarterSettings())
             this.ShowOnStart := this.Store.LoadShowOnStart()
-            this.ShowGreetingOnStart := this.Store.LoadShowGreetingOnStart()
             for name, section in this.Sections {
                 section.Expanded := this.Store.LoadSectionExpanded(name)
                 section.RefreshToggle()
@@ -136,7 +138,7 @@ class HotkApp {
             this.MonitorDirection := this.PendingMonitorDirection
             for key, value in values
                 this.Pending[key] := value
-            if !FileExist(this.Store.Path)
+            if !this.Store.HasStarterSettings()
                 this.Store.Save(values, this.MonitorDirection, settings.Enabled)
             this.Saved := values
             this.SavedEnabled := settings.Enabled
@@ -179,15 +181,11 @@ class HotkApp {
         this.Window.SetFont("s18 cC25478", "Segoe Script")
         heading := this.Window.AddText("x" contentLeft " y20 h44 BackgroundTrans",
             GetAppMetadataValue("HeaderTitle", "For Elodie, my love"))
-        heading.GetPos(&headingX, , &headingWidth)
-        heart := this.Window.AddText("x" (headingX + headingWidth + 6)
-        " y20 w42 h44 Center +0x200 cD86B8A BackgroundTrans", Chr(0x2665))
-        heart.SetFont("s30", "Segoe UI Symbol")
         this.Window.SetFont("s10 c344054", "Segoe UI")
         subtitle := this.Window.AddText("x" contentLeft " y64 w" contentWidth " h28 +0x200 c8863B8 BackgroundTrans",
             GetAppMetadataValue("HeaderSubtitle", "Keep up the good work baby !"))
         subtitle.SetFont("s11", "Segoe Script")
-        for control in [heading, heart, subtitle]
+        for control in [heading, subtitle]
             this.CustomDraw.BackgroundTexts[control.Hwnd] := true
         this.ToolbarColor := "F6EFF7"
         toolbarBackground := this.Window.AddText(panelOptions " y100 h42 +0x4000000 Background"
@@ -362,6 +360,7 @@ class HotkApp {
         this.Window.OnEvent("Close", ObjBindMethod(this, "Hide"))
         this.Window.OnEvent("Escape", ObjBindMethod(this, "Hide"))
         this.Window.OnEvent("ContextMenu", ObjBindMethod(this, "ShowStartupMenu"))
+        this.Window.OnEvent("ContextMenu", ObjBindMethod(this, "ShowStarterMenu"))
         this.FieldClickCallback := ObjBindMethod(this, "OnFieldClick")
         this.RefreshFields()
         this.RefreshMonitorDirection()
@@ -371,21 +370,29 @@ class HotkApp {
         this.Tooltips.Add(this.TaskViewButton, "Open Task View (Win + Tab)")
         this.Tooltips.Add(this.StartupButton, "Start Magix with Windows`nRight-click to open startup folders")
         this.Tooltips.Add(this.ShowOnStartButton, "Show settings when Magix starts")
-        this.Tooltips.Add(this.StartupGreetingButton, "Show today's message when Magix starts")
+        this.Tooltips.Add(this.StartupGreetingButton,
+            "Show today's message when Magix starts`nRight-click to customize position, size, duration, and loop delay"
+        )
         this.Tooltips.Add(this.CheckUpdatesButton, "Check for updates")
         this.Tooltips.Add(this.SnippingToolButton, "Reset screen snipping, then use Win + Shift + S")
         this.Tooltips.Add(this.AddMappingButton, "Add custom mapping")
         this.Tooltips.Add(this.ResetButton, "Reset all shortcuts to defaults")
         this.Tooltips.Add(this.ShortcutInfo, this.ShortcutHints[1] "`n" this.ShortcutHints[2])
+        backgroundPath := ""
         if this.BackgroundImage {
             backgroundPath := A_ScriptDir "\assets\background.png"
             if A_IsCompiled {
                 backgroundPath := A_Temp "\Elodie Magix-background.png"
                 FileInstall("assets\background.png", backgroundPath, true)
             }
-            this.CustomDraw.SetBackground(backgroundPath, this.WindowWidth,
-                this.EmptyWindowHeight + 2 * this.MappingRowSpacing, this.Window.BackColor)
         }
+        heartPath := A_ScriptDir "\assets\heart.png"
+        if A_IsCompiled {
+            heartPath := A_Temp "\Elodie Magix-heart.png"
+            FileInstall("assets\heart.png", heartPath, true)
+        }
+        this.CustomDraw.SetBackground(backgroundPath, this.WindowWidth,
+            this.EmptyWindowHeight + 2 * this.MappingRowSpacing, this.Window.BackColor, heartPath)
     }
 
     AddSection(name, color, top, glyph) {
@@ -613,6 +620,8 @@ class HotkApp {
 
     Hide(*) {
         this.Tooltips.Hide()
+        if IsObject(this.StarterMenu)
+            this.StarterMenu.Hide()
         if this.Capturing {
             this.StopCapture()
             this.SetStatus("Capture cancelled")
@@ -665,6 +674,7 @@ class HotkApp {
         catch
             enabled := false
         this.StartupButton.SetFont("s13 c" (enabled ? "358A5B" : "98A2B3"), "Segoe MDL2 Assets")
+        DllCall("RedrawWindow", "Ptr", this.StartupButton.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x101)
     }
 
     ToggleStartup(*) {
@@ -701,6 +711,7 @@ class HotkApp {
 
     RefreshShowOnStartButton() {
         this.ShowOnStartButton.SetFont("s13 c" (this.ShowOnStart ? "358A5B" : "98A2B3"), "Segoe MDL2 Assets")
+        DllCall("RedrawWindow", "Ptr", this.ShowOnStartButton.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x101)
     }
 
     ToggleShowOnStart(*) {
@@ -722,8 +733,50 @@ class HotkApp {
     }
 
     RefreshStartupGreetingButton() {
-        this.StartupGreetingButton.SetFont("s15 c" (this.ShowGreetingOnStart ? "C25478" : "98A2B3"),
+        this.StartupGreetingButton.SetFont("s15 c" (this.Starter.Auto ? "C25478" : "98A2B3"),
         "Segoe UI Symbol")
+        ; Repaint the visible glyph when only its color changes.
+        DllCall("RedrawWindow", "Ptr", this.StartupGreetingButton.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x101)
+    }
+
+    ShowStarterMenu(window, control, *) {
+        if !IsObject(control) || control.Hwnd != this.StartupGreetingButton.Hwnd
+            return
+        if this.Capturing
+            this.StopCapture()
+        this.Tooltips.Hide()
+        try this.BuildStarterMenu().Show(this.StartupGreetingButton)
+        catch as err
+            this.SetStatus("Today msgs settings failed", true, err.Message)
+    }
+
+    BuildStarterMenu() {
+        if !IsObject(this.StarterMenu)
+            this.StarterMenu := StarterSettingsPopup(this)
+        return this.StarterMenu
+    }
+
+    FormatStarterDuration(duration) {
+        return RTrim(RTrim(Format("{:.3f}", duration / 1000), "0"), ".")
+    }
+
+    SaveStarterSetting(key, value, *) {
+        previousCritical := A_IsCritical
+        Critical(true)
+        try {
+            settings := this.Store.SetStarterSettings(Map(key, value))
+            this.Starter.ApplySettings(settings)
+            this.RefreshStartupGreetingButton()
+            this.SetSuccess("Today msgs saved")
+            if (key = "StarterLoop" && !settings["StarterLoop"]) || (key = "StarterAuto" && !settings["StarterAuto"])
+                this.Starter.Close()
+            return true
+        } catch as err {
+            this.SetStatus("Today msgs update failed", true, err.Message)
+            return false
+        } finally {
+            Critical(previousCritical)
+        }
     }
 
     ToggleStartupGreeting(*) {
@@ -732,15 +785,12 @@ class HotkApp {
         previousCritical := A_IsCritical
         Critical(true)
         try {
-            enabled := !this.ShowGreetingOnStart
-            this.Store.SetShowGreetingOnStart(enabled)
-            this.ShowGreetingOnStart := enabled
-            this.RefreshStartupGreetingButton()
+            enabled := !this.Store.LoadStarterSettings()["StarterAuto"]
+            if !this.SaveStarterSetting("StarterAuto", enabled)
+                return
             this.SetSuccess(enabled ? "Today msgs on" : "Today msgs off")
             if enabled
                 this.ShowTodayMessage()
-            else
-                this.Starter.Close()
         } catch as err {
             this.SetStatus("Today msgs toggle failed", true, err.Message)
         } finally {
@@ -748,11 +798,18 @@ class HotkApp {
         }
     }
 
-    ShowTodayMessage() {
+    ShowTodayMessage(repeating := false) {
         if !this.StartupMessages.Length
             return
-        try this.Starter.Show(this.StartupMessages[Random(1, this.StartupMessages.Length)])
-        catch as err
+        try {
+            this.Starter.ApplySettings(this.Store.LoadStarterSettings())
+            this.RefreshStartupGreetingButton()
+            if repeating && (!this.Starter.Auto || !this.Starter.LoopDelay)
+                return
+            this.Starter.Show(this.StartupMessages[Random(1, this.StartupMessages.Length)])
+            if IsObject(this.StarterMenu)
+                this.StarterMenu.Raise()
+        } catch as err
             this.SetStatus("Today msgs display failed", true, err.Message)
     }
 
@@ -1196,6 +1253,8 @@ class HotkApp {
     }
 
     OnExit(*) {
+        if IsObject(this.StarterMenu)
+            this.StarterMenu.Destroy()
         this.Starter.Close()
         this.Updater.Shutdown()
         this.Bindings.CancelChord()

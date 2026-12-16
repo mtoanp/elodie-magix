@@ -32,6 +32,30 @@ Right-click the **Start with Windows** toolbar button to open the startup folder
 for the **current user** (`shell:startup`) or **all users** (`shell:common startup`).
 Left-click the button to toggle starting Magix with Windows.
 
+The heart (**Today msgs**) toggles `StarterAuto`: red enables messages at launch,
+gray disables them and stops any active message or pending repeat. Clicking it
+on also shows a message immediately. The message uses `StarterBg` from `[Starter]` in
+`app.ini`. `StarterAuto` (`true` or `false`), `StarterDuration` (milliseconds), `StarterPosition` (`center`, `br`,
+`bl`, `topl`, `tr`), `StarterSize` (square side length in pixels, such as `600`), and
+`StarterLoop` (delay in milliseconds after closing; `0` disables repetition) in
+`app.ini` provide the defaults for `[Starter]` in `config.ini`. Missing preferences are
+saved on startup; saved values take priority and are read each time the message
+is shown. Older `ShowGreetingOnStart` and `Loop` preferences migrate to the new keys.
+
+Right-click the heart (**Today msgs**) to open its themed popup. Use **▶** beside
+the close button to preview the message at any time. Choose one of
+the five colored position buttons, or use the minus/plus buttons to adjust the
+square size by 100 pixels, duration by one second, and loop delay by one hour.
+You can also type values into the fields: size in pixels, duration in seconds,
+and loop delay in hours (`1.5` means 1 hour 30 minutes; `0` turns looping off).
+Press Enter or leave a field to save; Escape discards unfinished edits.
+Changes save silently. Use **▶** to preview them.
+`StarterLoop` remains stored as milliseconds in `config.ini`.
+A loop waits until the message closes, then waits its delay
+before showing another message. Entering **0** stops the loop and closes the message.
+The large deep-red **×**, with no background, closes the message immediately and pauses repeating until
+you show the message again. Press Escape or click outside the settings popup to close it.
+
 The **Restart Snipping Tool** row inside **Tool** has a button on the left and
 a shortcut field on the right. Click the field, press your shortcut, then click
 **Save**. The button or saved shortcut force-stops `SnippingTool.exe` and

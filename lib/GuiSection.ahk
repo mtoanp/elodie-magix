@@ -17,9 +17,11 @@ class GuiSection {
         this.HeaderControls := []
         this.Tooltips := tooltips
         this.Background := window.AddText("x" x " y" y " w" width " h" this.HeaderHeight
-            " +0x4000000 Background" color, "")
-        icon := window.AddText("x" contentLeft " y" (y + 8) " w14 h16 Center +0x200 Background" color, glyph)
+            " +0x100 +0x4000000 Background" color, "")
+        this.Background.OnEvent("Click", onToggle)
+        icon := window.AddText("x" contentLeft " y" (y + 8) " w14 h16 Center +0x100 +0x200 Background" color, glyph)
         icon.SetFont("s9 c806A8A", "Segoe MDL2 Assets")
+        icon.OnEvent("Click", onToggle)
         label := window.AddText("x" (contentLeft + 18) " y" (y + 8) " h16 +0x300 Background" color, title)
         label.SetFont("s9 c806A8A", "Segoe UI")
         label.OnEvent("Click", onToggle)

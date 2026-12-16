@@ -373,9 +373,10 @@ class HotkeyBindings {
 }
 
 class ConfigStore {
-    __New(path, defaultKeys) {
+    __New(path, defaultKeys, starterDefaults := unset) {
         this.Path := path
         this.DefaultKeys := defaultKeys
+        this.StarterDefaults := StartupGreeting.NormalizeSettings(IsSet(starterDefaults) ? starterDefaults : Map())
     }
 
     Load() {
@@ -418,6 +419,42 @@ class ConfigStore {
         throw ValueError("Monitor direction must be Next or Previous.")
     }
 
+    LoadStarterSettings() {
+        settings := Map()
+        if FileExist(this.Path) {
+            for key, fallback in this.StarterDefaults {
+                ; Preserve preferences from configs saved before the starter keys were renamed.
+                if key = "StarterAuto"
+                    fallback := IniRead(this.Path, "Interface", "ShowGreetingOnStart", fallback)
+                else if key = "StarterLoop"
+                    fallback := IniRead(this.Path, "Starter", "Loop", fallback)
+                settings[key] := IniRead(this.Path, "Starter", key, fallback)
+            }
+        }
+        return StartupGreeting.NormalizeSettings(settings, this.StarterDefaults)
+    }
+
+    HasStarterSettings() {
+        if !FileExist(this.Path)
+            return false
+        for key, value in this.LoadStarterSettings() {
+            expected := key = "StarterAuto" ? (value ? "true" : "false") : String(value)
+            if IniRead(this.Path, "Starter", key, "") != expected
+                return false
+        }
+        if IniRead(this.Path, "Starter", "Loop", "") != ""
+            || IniRead(this.Path, "Interface", "ShowGreetingOnStart", "") != ""
+            return false
+        return true
+    }
+
+    SetStarterSettings(settings) {
+        starterSettings := StartupGreeting.NormalizeSettings(settings, this.LoadStarterSettings())
+        saved := this.Load()
+        this.Save(saved.Values, this.LoadMonitorDirection(), saved.Enabled, , , starterSettings)
+        return starterSettings
+    }
+
     ReadEnabled(key, label, fallback) {
         value := IniRead(this.Path, "Enabled", key, fallback)
         if value != "0" && value != "1"
@@ -427,10 +464,6 @@ class ConfigStore {
 
     LoadShowOnStart() {
         return this.LoadInterfaceFlag("ShowOnStart", "1")
-    }
-
-    LoadShowGreetingOnStart() {
-        return this.LoadInterfaceFlag("ShowGreetingOnStart", "0")
     }
 
     LoadSectionExpanded(name) {
@@ -450,18 +483,13 @@ class ConfigStore {
         this.Save(settings.Values, this.LoadMonitorDirection(), settings.Enabled, enabled)
     }
 
-    SetShowGreetingOnStart(enabled) {
-        settings := this.Load()
-        this.Save(settings.Values, this.LoadMonitorDirection(), settings.Enabled, , enabled)
-    }
-
     SetSectionExpanded(name, expanded) {
         settings := this.Load()
-        this.Save(settings.Values, this.LoadMonitorDirection(), settings.Enabled, , , Map(name, expanded))
+        this.Save(settings.Values, this.LoadMonitorDirection(), settings.Enabled, , Map(name, expanded))
     }
 
-    Save(values, monitorDirection := 1, enabled := 0, showOnStart := unset, showGreetingOnStart := unset,
-        sectionExpanded := unset) {
+    Save(values, monitorDirection := 1, enabled := 0, showOnStart := unset,
+        sectionExpanded := unset, starterSettings := unset) {
         if monitorDirection != 1 && monitorDirection != -1
             throw ValueError("Monitor direction must be 1 (next) or -1 (previous).")
         if !IsObject(enabled)
@@ -470,12 +498,10 @@ class ConfigStore {
             showOnStart := this.LoadShowOnStart()
         if showOnStart != 0 && showOnStart != 1
             throw ValueError("ShowOnStart must be 0 or 1.")
-        if !IsSet(showGreetingOnStart)
-            showGreetingOnStart := this.LoadShowGreetingOnStart()
-        if showGreetingOnStart != 0 && showGreetingOnStart != 1
-            throw ValueError("ShowGreetingOnStart must be 0 or 1.")
         if !IsSet(sectionExpanded)
             sectionExpanded := Map()
+        starterSettings := IsSet(starterSettings)
+            ? StartupGreeting.NormalizeSettings(starterSettings, this.StarterDefaults) : this.LoadStarterSettings()
         text := "[Hotkeys]`r`n"
         for action in HotkeySpec.BuiltInActions
             text .= action "=" values[action] "`r`n"
@@ -490,13 +516,15 @@ class ConfigStore {
             text .= action "=" (enabled[action] ? "1" : "0") "`r`n"
         text .= "`r`n[Monitor]`r`nDirection=" (monitorDirection = 1 ? "Next" : "Previous") "`r`n"
         text .= "`r`n[Interface]`r`nShowOnStart=" (showOnStart ? "1" : "0") "`r`n"
-        text .= "ShowGreetingOnStart=" (showGreetingOnStart ? "1" : "0") "`r`n"
         for name in ["Desktop", "Custom", "Tool"] {
             expanded := sectionExpanded.Has(name) ? sectionExpanded[name] : this.LoadSectionExpanded(name)
             if expanded != 0 && expanded != 1
                 throw ValueError(name "Expanded must be 0 or 1.")
             text .= name "Expanded=" (expanded ? "1" : "0") "`r`n"
         }
+        text .= "`r`n[Starter]`r`n"
+        for key, value in starterSettings
+            text .= key "=" (key = "StarterAuto" ? (value ? "true" : "false") : value) "`r`n"
         temporaryPath := this.Path "." DllCall("GetCurrentProcessId", "UInt") ".tmp"
         try {
             stream := FileOpen(temporaryPath, "w", "UTF-8-RAW")

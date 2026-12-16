@@ -21,19 +21,29 @@ class GuiCustomDraw {
         this.Controls[control.Hwnd] := {Control: control, Draw: draw}
     }
 
-    SetBackground(path, width, canvasHeight, backdrop) {
+    SetBackground(path, width, canvasHeight, backdrop, cornerPath := "") {
         GuiTheme.StartGraphics()
-        image := bitmap := graphics := handle := 0
+        image := corner := bitmap := graphics := handle := 0
         try {
-            if DllCall("gdiplus\GdipLoadImageFromFile", "Str", path, "Ptr*", &image)
-                || DllCall("gdiplus\GdipGetImageWidth", "Ptr", image, "UInt*", &imageWidth := 0)
-                || DllCall("gdiplus\GdipGetImageHeight", "Ptr", image, "UInt*", &imageHeight := 0)
-                throw Error("Could not load the window background.")
             scale := DllCall("GetDpiForWindow", "Ptr", this.Hwnd, "UInt") / 96
             width := Max(1, Round(width * scale))
-            height := Max(1, Round(imageHeight * width / imageWidth))
             ; Pad to the largest section layout so the brush never tiles inside the window.
-            canvasHeight := Max(height, Round(canvasHeight * scale))
+            canvasHeight := Max(1, Round(canvasHeight * scale))
+            if path != "" {
+                if DllCall("gdiplus\GdipLoadImageFromFile", "Str", path, "Ptr*", &image)
+                    || DllCall("gdiplus\GdipGetImageWidth", "Ptr", image, "UInt*", &imageWidth := 0)
+                    || DllCall("gdiplus\GdipGetImageHeight", "Ptr", image, "UInt*", &imageHeight := 0)
+                    throw Error("Could not load the window background.")
+                height := Max(1, Round(imageHeight * width / imageWidth))
+                canvasHeight := Max(height, canvasHeight)
+            }
+            if cornerPath != "" {
+                if DllCall("gdiplus\GdipLoadImageFromFile", "Str", cornerPath, "Ptr*", &corner)
+                    || DllCall("gdiplus\GdipGetImageWidth", "Ptr", corner, "UInt*", &cornerWidth := 0)
+                    || DllCall("gdiplus\GdipGetImageHeight", "Ptr", corner, "UInt*", &cornerHeight := 0)
+                    throw Error("Could not load the corner image.")
+                canvasHeight := Max(cornerHeight, canvasHeight)
+            }
             if DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", width, "Int", canvasHeight,
                 "Int", 0, "Int", 0x26200A, "Ptr", 0, "Ptr*", &bitmap)
                 || DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", bitmap, "Ptr*", &graphics)
@@ -42,10 +52,15 @@ class GuiCustomDraw {
             DllCall("gdiplus\GdipGraphicsClear", "Ptr", graphics, "UInt", color)
             DllCall("gdiplus\GdipSetInterpolationMode", "Ptr", graphics, "Int", 7)
             DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", graphics, "Int", 4)
-            if DllCall("gdiplus\GdipDrawImageRectI", "Ptr", graphics, "Ptr", image,
+            if image && DllCall("gdiplus\GdipDrawImageRectI", "Ptr", graphics, "Ptr", image,
                 "Int", 0, "Int", 0, "Int", width, "Int", height)
-                || DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", bitmap, "Ptr*", &handle, "UInt", color)
                 throw Error("Could not render the window background.")
+            ; Composite at native pixel size after the background, below all UI controls.
+            if corner && DllCall("gdiplus\GdipDrawImageRectI", "Ptr", graphics, "Ptr", corner,
+                "Int", width - cornerWidth, "Int", 0, "Int", cornerWidth, "Int", cornerHeight)
+                throw Error("Could not render the corner image.")
+            if DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", bitmap, "Ptr*", &handle, "UInt", color)
+                throw Error("Could not cache the window background.")
             brush := DllCall("gdi32\CreatePatternBrush", "Ptr", handle, "Ptr")
             if !brush
                 throw OSError(A_LastError, "Caching the window background")
@@ -59,6 +74,8 @@ class GuiCustomDraw {
                 DllCall("gdiplus\GdipDisposeImage", "Ptr", bitmap)
             if image
                 DllCall("gdiplus\GdipDisposeImage", "Ptr", image)
+            if corner
+                DllCall("gdiplus\GdipDisposeImage", "Ptr", corner)
             if handle
                 DllCall("gdi32\DeleteObject", "Ptr", handle)
         }
