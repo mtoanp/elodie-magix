@@ -117,15 +117,6 @@ class GuiLayout {
         newY := Max(workArea.Top, Min(y, workArea.Bottom - newHeight - frameHeight))
         if oldWidth = newWidth && oldHeight = newHeight && y = newY
             return
-        ; A top-level move must preserve/redraw its existing client pixels.
-        ; NOREDRAW is only safe for the following size change at a fixed position.
-        if y != newY {
-            if !DllCall("SetWindowPos", "Ptr", this.Window.Hwnd, "Ptr", 0,
-                "Int", x, "Int", newY, "Int", 0, "Int", 0, "UInt", 0x15, "Int")
-                throw OSError(A_LastError, "Moving the settings window into the work area")
-        }
-        if oldWidth = newWidth && oldHeight = newHeight
-            return
         ; Include the previous bottom corners when they become part of the client area.
         if oldWidth != newWidth
             this.Include(0, 0, Max(oldWidth, newWidth), Max(oldHeight, newHeight))
@@ -133,9 +124,11 @@ class GuiLayout {
             top := Max(0, Min(oldHeight, newHeight) - Round(28 * this.Scale))
             this.Include(0, top, newWidth, Max(oldHeight, newHeight) - top)
         }
+        ; Let Windows resize the parent drawing surface before showing its children.
+        ; Suppressing parent redraw can leave the newly exposed area transparent.
         if !DllCall("SetWindowPos", "Ptr", this.Window.Hwnd, "Ptr", 0,
-            "Int", 0, "Int", 0, "Int", newWidth + frameWidth, "Int", newHeight + frameHeight,
-            "UInt", 0x1E, "Int") ; NOACTIVATE | NOZORDER | NOREDRAW | NOMOVE
+            "Int", x, "Int", newY, "Int", newWidth + frameWidth, "Int", newHeight + frameHeight,
+            "UInt", 0x14, "Int") ; NOACTIVATE | NOZORDER
             throw OSError(A_LastError, "Resizing the settings window")
         GuiTheme.RoundPanel(this.Window, 14, false)
     }

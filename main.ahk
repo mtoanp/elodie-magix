@@ -178,43 +178,42 @@ class HotkApp {
         this.Window := Gui("-Caption -MaximizeBox -MinimizeBox",
             GetAppMetadataValue("Name", "Elodie Magix", "ProductName"))
         this.Window.BackColor := "FFF8FB"
-        ; Clip child controls and present each layout repaint through one shared buffer.
-        this.Window.Opt("+0x2000000 +E0x02000000") ; WS_CLIPCHILDREN | WS_EX_COMPOSITED
+        this.Window.Opt("+0x2000000") ; WS_CLIPCHILDREN keeps background paint below controls.
         this.CustomDraw := GuiCustomDraw(this.Window)
         this.Tooltips := ControlTooltips(this.Window)
         this.TitleBar := GuiTitleBar(this.Window, this.CustomDraw, this.Tooltips, this.WindowWidth,
             this.Window.Title, ObjBindMethod(this, "Hide"), , true)
         this.Window.SetFont("s18 cC25478", "Segoe Script")
-        heading := this.Window.AddText("x" contentLeft " y" (headerHeight + 20) " h44 BackgroundTrans",
+        heading := this.Window.AddText("x" contentLeft " y" headerHeight " h44 BackgroundTrans",
         GetAppMetadataValue("HeaderTitle", "For Elodie, my love"))
         this.Window.SetFont("s10 c344054", "Segoe UI")
-        subtitle := this.Window.AddText("x" contentLeft " y" (headerHeight + 64) " w" contentWidth " h28 +0x200 c8863B8 BackgroundTrans",
+        subtitle := this.Window.AddText("x" contentLeft " y" (headerHeight + 44) " w" contentWidth " h28 +0x200 c8863B8 BackgroundTrans",
         GetAppMetadataValue("HeaderSubtitle", "Keep up the good work baby !"))
         subtitle.SetFont("s11", "Segoe Script")
         for control in [heading, subtitle]
             this.CustomDraw.BackgroundTexts[control.Hwnd] := true
         this.ToolbarColor := "F6EFF7"
-        toolbarBackground := this.Window.AddText(panelOptions " y" (headerHeight + 100) " h42 +0x4000000 Background"
+        toolbarBackground := this.Window.AddText(panelOptions " y" (headerHeight + 80) " h42 +0x4000000 Background"
         this.ToolbarColor, "")
-        this.TaskViewButton := this.Window.AddText("x" contentLeft " y" (headerHeight + 110) " w24 h24 Center +0x200 c667085 Background"
+        this.TaskViewButton := this.Window.AddText("x" contentLeft " y" (headerHeight + 90) " w24 h24 Center +0x200 c667085 Background"
         this.ToolbarColor, Chr(0xE80F))
         this.TaskViewButton.SetFont("s14 cC25478", "Segoe MDL2 Assets")
         this.TaskViewButton.OnEvent("Click", ObjBindMethod(this, "ShowTaskView"))
-        this.StartupButton := this.Window.AddText("x" (contentLeft + 30) " y" (headerHeight + 110) " w24 h24 Center +0x200 Background"
+        this.StartupButton := this.Window.AddText("x" (contentLeft + 30) " y" (headerHeight + 90) " w24 h24 Center +0x200 Background"
         this.ToolbarColor, Chr(0xE7E8))
         this.StartupButton.OnEvent("Click", ObjBindMethod(this, "ToggleStartup"))
-        this.ShowOnStartButton := this.Window.AddText("x" (contentLeft + 60) " y" (headerHeight + 110) " w24 h24 Center +0x200 Background"
+        this.ShowOnStartButton := this.Window.AddText("x" (contentLeft + 60) " y" (headerHeight + 90) " w24 h24 Center +0x200 Background"
         this.ToolbarColor, Chr(0xE890))
         this.ShowOnStartButton.OnEvent("Click", ObjBindMethod(this, "ToggleShowOnStart"))
-        this.StartupGreetingButton := this.Window.AddText("x" (contentLeft + 90) " y" (headerHeight + 110) " w24 h24 Center +0x200 Background"
+        this.StartupGreetingButton := this.Window.AddText("x" (contentLeft + 90) " y" (headerHeight + 90) " w24 h24 Center +0x200 Background"
         this.ToolbarColor, Chr(0x2665))
         this.StartupGreetingButton.OnEvent("Click", ObjBindMethod(this, "ToggleStartupGreeting"))
         ; SS_NOTIFY allows hover tracking; this label deliberately has no click action.
-        this.ShortcutInfo := this.Window.AddText("x" (contentLeft + 120) " y" (headerHeight + 110) " w24 h24 Center +0x300 c8863B8 Background"
+        this.ShortcutInfo := this.Window.AddText("x" (contentLeft + 120) " y" (headerHeight + 90) " w24 h24 Center +0x300 c8863B8 Background"
         this.ToolbarColor, "!")
         this.ShortcutInfo.SetFont("s14 bold", "Segoe UI")
         statusX := contentLeft + 154
-        this.Status := this.Window.AddButton("x" statusX " y" (headerHeight + 108) " w" (this.RightControlEdge -
+        this.Status := this.Window.AddButton("x" statusX " y" (headerHeight + 88) " w" (this.RightControlEdge -
             statusX) " h26 -Tabstop",
         "")
         this.Status.SetFont("s9", "Segoe UI")
@@ -230,7 +229,7 @@ class HotkApp {
         this.EnableButtons := Map()
         this.RowBackgrounds := Map()
         this.Sections := Map()
-        this.SectionsTop := headerHeight + 148
+        this.SectionsTop := headerHeight + 128
         this.SectionGap := 4
         desktop := this.AddSection("Desktop", "F6EFF7", this.SectionsTop, Chr(0xE7F4))
         actionHelp := Map(
@@ -498,7 +497,8 @@ class HotkApp {
         ; Reuse hidden controls when a row is added after a removal or reset.
         while this.MappingRows.Length < count {
             action := this.MappingRows.Length + 1
-            y := rowTop + (action - 1) * this.MappingRowSpacing
+            ; Keep new controls off the visible footer until the batch places them.
+            y := this.WindowHeight + this.MappingRowSpacing
             this.MappingRows.Push(this.CreateMappingRow(action, y))
         }
         layout.Place(this.MappingScrollBar, rowTop, custom.Expanded && this.MappingPageSize < count,

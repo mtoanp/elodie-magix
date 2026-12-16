@@ -23,7 +23,7 @@ try {
         app.Window.Opt("+AlwaysOnTop")
         saved := app.Store.Load()
         app.Store.Save(saved.Values, 1, saved.Enabled, true,
-            Map("Desktop", false, "Custom", true, "Tool", false))
+            Map("Desktop", false, "Custom", false, "Tool", false))
         for name, section in app.Sections {
             section.Expanded := app.Store.LoadSectionExpanded(name)
             section.RefreshToggle()
@@ -37,6 +37,8 @@ try {
         app.RefreshFields()
         app.Show()
         Sleep(50)
+        ; Establish the collapsed window's first frame before testing expansion.
+        DllCall("RedrawWindow", "Ptr", app.Window.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x185)
         workArea := app.GetMappingWorkArea()
         WinGetPos(&x, , , &height, app.Window.Hwnd)
         WinMove(x, workArea.Bottom - height, , , app.Window.Hwnd)
