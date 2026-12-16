@@ -185,7 +185,7 @@ class HotkApp {
             this.Window.Title, ObjBindMethod(this, "Hide"), , true)
         this.Window.SetFont("s18 cC25478", "Segoe Script")
         heading := this.Window.AddText("x" contentLeft " y" headerHeight " h44 BackgroundTrans",
-        GetAppMetadataValue("HeaderTitle", "For Elodie, my love"))
+            GetAppMetadataValue("HeaderTitle", "For Elodie, my love"))
         this.Window.SetFont("s10 c344054", "Segoe UI")
         subtitle := this.Window.AddText("x" contentLeft " y" (headerHeight + 44) " w" contentWidth " h28 +0x200 c8863B8 BackgroundTrans",
         GetAppMetadataValue("HeaderSubtitle", "Keep up the good work baby !"))
