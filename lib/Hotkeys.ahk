@@ -433,6 +433,10 @@ class ConfigStore {
         return this.LoadInterfaceFlag("ShowGreetingOnStart", "0")
     }
 
+    LoadSectionExpanded(name) {
+        return this.LoadInterfaceFlag(name "Expanded", "1")
+    }
+
     LoadInterfaceFlag(key, fallback) {
         value := FileExist(this.Path) ? IniRead(this.Path, "Interface", key, fallback) : fallback
         if value != "0" && value != "1"
@@ -451,7 +455,13 @@ class ConfigStore {
         this.Save(settings.Values, this.LoadMonitorDirection(), settings.Enabled, , enabled)
     }
 
-    Save(values, monitorDirection := 1, enabled := 0, showOnStart := unset, showGreetingOnStart := unset) {
+    SetSectionExpanded(name, expanded) {
+        settings := this.Load()
+        this.Save(settings.Values, this.LoadMonitorDirection(), settings.Enabled, , , Map(name, expanded))
+    }
+
+    Save(values, monitorDirection := 1, enabled := 0, showOnStart := unset, showGreetingOnStart := unset,
+        sectionExpanded := unset) {
         if monitorDirection != 1 && monitorDirection != -1
             throw ValueError("Monitor direction must be 1 (next) or -1 (previous).")
         if !IsObject(enabled)
@@ -464,6 +474,8 @@ class ConfigStore {
             showGreetingOnStart := this.LoadShowGreetingOnStart()
         if showGreetingOnStart != 0 && showGreetingOnStart != 1
             throw ValueError("ShowGreetingOnStart must be 0 or 1.")
+        if !IsSet(sectionExpanded)
+            sectionExpanded := Map()
         text := "[Hotkeys]`r`n"
         for action in HotkeySpec.BuiltInActions
             text .= action "=" values[action] "`r`n"
@@ -479,6 +491,12 @@ class ConfigStore {
         text .= "`r`n[Monitor]`r`nDirection=" (monitorDirection = 1 ? "Next" : "Previous") "`r`n"
         text .= "`r`n[Interface]`r`nShowOnStart=" (showOnStart ? "1" : "0") "`r`n"
         text .= "ShowGreetingOnStart=" (showGreetingOnStart ? "1" : "0") "`r`n"
+        for name in ["Desktop", "Custom", "Tool"] {
+            expanded := sectionExpanded.Has(name) ? sectionExpanded[name] : this.LoadSectionExpanded(name)
+            if expanded != 0 && expanded != 1
+                throw ValueError(name "Expanded must be 0 or 1.")
+            text .= name "Expanded=" (expanded ? "1" : "0") "`r`n"
+        }
         temporaryPath := this.Path "." DllCall("GetCurrentProcessId", "UInt") ".tmp"
         try {
             stream := FileOpen(temporaryPath, "w", "UTF-8-RAW")

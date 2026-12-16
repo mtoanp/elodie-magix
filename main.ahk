@@ -32,6 +32,7 @@
 #Include %A_LineFile%\..\lib\WindowFeedback.ahk
 #Include %A_LineFile%\..\lib\GuiTheme.ahk
 #Include %A_LineFile%\..\lib\GuiInputField.ahk
+#Include %A_LineFile%\..\lib\GuiSection.ahk
 #Include %A_LineFile%\..\lib\StartupManager.ahk
 #Include %A_LineFile%\..\lib\StartupGreeting.ahk
 #Include %A_LineFile%\..\lib\ControlTooltips.ahk
@@ -118,6 +119,10 @@ class HotkApp {
         try {
             this.ShowOnStart := this.Store.LoadShowOnStart()
             this.ShowGreetingOnStart := this.Store.LoadShowGreetingOnStart()
+            for name, section in this.Sections {
+                section.Expanded := this.Store.LoadSectionExpanded(name)
+                section.RefreshToggle()
+            }
             settings := this.Store.Load()
             this.Pending := settings.Values
             this.PendingEnabled := settings.Enabled
@@ -155,6 +160,7 @@ class HotkApp {
         contentWidth := 344
         contentLeft := panelLeft + panelPadding
         contentRight := contentLeft + contentWidth
+        this.PanelLeft := panelLeft
         this.ContentLeft := contentLeft
         this.RightControlEdge := contentRight + 8
         this.ShortcutRight := this.RightControlEdge - 36
@@ -212,6 +218,10 @@ class HotkApp {
         this.EnableButtons := Map()
         this.RowBackgrounds := Map()
         this.Tooltips := ControlTooltips(this.Window)
+        this.Sections := Map()
+        this.SectionsTop := 148
+        this.SectionGap := 4
+        desktop := this.AddSection("Desktop", "F6EFF7", this.SectionsTop, Chr(0xE7F4))
         actionHelp := Map(
             "PreviousDesktop", "Switch to previous virtual desktop",
             "NextDesktop", "Switch to next virtual desktop",
@@ -223,7 +233,7 @@ class HotkApp {
         fieldHeight := GuiInputField.ShortcutHeight
         rowSpacing := fieldHeight + 6
         groupGap := 14
-        firstRowY := 156
+        firstRowY := desktop.Top + desktop.HeaderHeight + 8
         fieldX := contentLeft + 120
         for index, action in HotkeySpec.BuiltInActions {
             if action = "RestartSnippingTool" ; This action has its own card below.
@@ -232,10 +242,12 @@ class HotkApp {
             groupColor := groupColors[groupIndex]
             y := firstRowY + (index - 1) * rowSpacing + (groupIndex - 1) * groupGap
             ; Place the background before the controls in each group.
-            if Mod(index, 2)
-                groupBackground := this.Window.AddText(panelOptions " y" (y - 8)
-                " h1 +0x4000000 Background" groupColor, "")
-            this.AddCaptureField(action, fieldX, y, this.ShortcutRight - fieldX, groupColor)
+            if Mod(index, 2) {
+                groupBackground := this.Window.AddText("x" (panelLeft + 4) " y" (y - 8)
+                " w" (this.PanelRight - panelLeft - 8) " h1 +0x4000000 Background" groupColor, "")
+                desktop.AddControl(groupBackground)
+            }
+            desktop.AddField(this.AddCaptureField(action, fieldX, y, this.ShortcutRight - fieldX, groupColor))
             if Mod(index, 2) {
                 groupBackground.Move(, , , rowSpacing + fieldHeight + 16)
                 GuiTheme.RoundPanel(groupBackground)
@@ -246,63 +258,60 @@ class HotkApp {
             labelStyle := description = "" ? " +0x200" : " +0x300"
             label := this.Window.AddText("x" contentLeft " y" y " w" labelWidth " h" fieldHeight
                 labelStyle " Background" groupColor, HotkeySpec.Labels[action])
+            desktop.AddControl(label)
             if description != ""
                 this.Tooltips.Add(label, description)
-            this.AddEnableButton(action, y, fieldHeight, groupColor)
+            desktop.AddControl(this.AddEnableButton(action, y, fieldHeight, groupColor))
             if action = "NextMonitor" {
                 this.MonitorDirectionButton := this.Window.AddText("x" (contentLeft + 96) " y" y
                 " w20 h" fieldHeight " Center +0x200 c8863B8 Background" groupColor, "")
                 this.MonitorDirectionButton.SetFont("s14", "Segoe UI Symbol")
                 this.MonitorDirectionButton.OnEvent("Click", ObjBindMethod(this, "ToggleMonitorDirection"))
+                desktop.AddControl(this.MonitorDirectionButton)
             }
             ; Native child controls are added behind existing siblings.
             if !Mod(index, 2)
                 DllCall("SetWindowPos", "Ptr", groupBackground.Hwnd, "Ptr", 1,
                     "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13) ; HWND_BOTTOM
         }
-        snippingTop := firstRowY + groupColors.Length * 2 * rowSpacing
-            + groupColors.Length * groupGap - 8
-        this.SnippingToolColor := "EFF3FA"
-        snippingHeight := fieldHeight + 10
-        this.SnippingToolBackground := this.Window.AddText(panelOptions " y" snippingTop
-            " h" snippingHeight " +0x4000000 Background" this.SnippingToolColor, "")
-        snippingY := snippingTop + (snippingHeight - fieldHeight) // 2
-        snippingFieldX := contentLeft + 172
-        this.SnippingToolButton := this.Window.AddButton("x" contentLeft " y" (snippingTop + (snippingHeight - 30) // 2
-        )
-        " w164 h30", "Restart Snipping Tool")
-        this.SnippingToolButton.OnEvent("Click", (*) => this.RestartSnippingTool())
-        this.AddCaptureField("RestartSnippingTool", snippingFieldX, snippingY,
-            this.ShortcutRight - snippingFieldX, this.SnippingToolColor)
-        this.AddEnableButton("RestartSnippingTool", snippingY, fieldHeight, this.SnippingToolColor)
-        GuiTheme.RoundPanel(this.SnippingToolBackground)
-        DllCall("SetWindowPos", "Ptr", this.SnippingToolBackground.Hwnd, "Ptr", 1,
-            "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13) ; HWND_BOTTOM
-        this.MappingTop := snippingTop + snippingHeight + 4
-        mappingHeaderTopPadding := 8
-        this.MappingHeaderHeight := mappingHeaderTopPadding + 25
+        groupBackground.GetPos(, &lastGroupTop, , &lastGroupHeight)
+        desktop.BodyHeight := lastGroupTop + lastGroupHeight + 8 - desktop.Top - desktop.HeaderHeight
+        desktop.Place(desktop.Top)
+        this.MappingTop := desktop.Top + desktop.Height + this.SectionGap
         this.MappingRowSpacing := rowSpacing
         this.MappingColor := "F5EFF8"
         this.MappingRows := []
         this.MappingOffset := 0
-        this.MappingBackground := this.Window.AddText(panelOptions " y" this.MappingTop
-            " h" this.MappingHeaderHeight " +0x4000000 Background" this.MappingColor, "")
-        titleY := this.MappingTop + mappingHeaderTopPadding
-        gear := this.Window.AddText("x" contentLeft " y" titleY " w14 h16 Center +0x200 Background"
-            this.MappingColor, Chr(0xE713))
-        gear.SetFont("s9 c806A8A", "Segoe MDL2 Assets")
-        title := this.Window.AddText("x" (contentLeft + 18) " y" titleY " h16 +0x300 Background"
-        this.MappingColor, "Custom")
-        title.SetFont("s9 c806A8A")
-        this.Tooltips.Add(title, "Mapping custom hotkeys")
-        this.AddMappingButton := this.Window.AddButton("x" (this.RightControlEdge - 24) " y"
-        (titleY - 1) " w20 h20", "+")
+        custom := this.AddSection("Custom", this.MappingColor, this.MappingTop, Chr(0xE713))
+        this.MappingHeaderHeight := custom.HeaderHeight
+        this.MappingBackground := custom.Background
+        this.AddMappingButton := this.Window.AddButton("x" (this.RightControlEdge - 48) " y"
+        (this.MappingTop + 7) " w20 h20", "+")
         this.AddMappingButton.OnEvent("Click", ObjBindMethod(this, "AddMapping"))
+        custom.AddHeaderControl(this.AddMappingButton)
+        custom.Place(custom.Top)
         this.MappingScrollBar := this.Window.AddCustom("ClassScrollBar x" (this.PanelRight + 1) " y"
         (this.MappingTop + this.MappingHeaderHeight) " w14 h1 Hidden +Tabstop +0x1")
 
+        snippingTop := custom.Top + custom.Height + this.SectionGap
+        this.SnippingToolColor := "EFF3FA"
+        snippingHeight := fieldHeight + 10
+        tool := this.AddSection("Tool", this.SnippingToolColor, snippingTop, Chr(0xE90F))
+        tool.BodyHeight := snippingHeight
+        this.SnippingToolBackground := tool.Background
+        snippingY := snippingTop + tool.HeaderHeight + (snippingHeight - fieldHeight) // 2
+        snippingFieldX := contentLeft + 172
+        this.SnippingToolButton := this.Window.AddButton("x" contentLeft " y" (snippingY + (fieldHeight - 30) // 2)
+        " w164 h30", "Restart Snipping Tool")
+        this.SnippingToolButton.OnEvent("Click", (*) => this.RestartSnippingTool())
+        tool.AddControl(this.SnippingToolButton)
+        tool.AddField(this.AddCaptureField("RestartSnippingTool", snippingFieldX, snippingY,
+            this.ShortcutRight - snippingFieldX, this.SnippingToolColor))
+        tool.AddControl(this.AddEnableButton("RestartSnippingTool", snippingY, fieldHeight, this.SnippingToolColor))
+        tool.Place(tool.Top)
+
         this.FooterGap := 14
-        footerY := this.MappingTop + this.MappingHeaderHeight + this.FooterGap
+        footerY := tool.Top + tool.Height + this.FooterGap
         footerButtonHeight := 38
         resetButtonSize := 28
         footerButtonY := footerY + 30
@@ -344,6 +353,7 @@ class HotkApp {
         this.CustomDraw.Add(this.SaveButton, ObjBindMethod(this, "DrawSaveButton"))
         this.Window.OnEvent("Close", ObjBindMethod(this, "Hide"))
         this.Window.OnEvent("Escape", ObjBindMethod(this, "Hide"))
+        this.Window.OnEvent("ContextMenu", ObjBindMethod(this, "ShowStartupMenu"))
         this.FieldClickCallback := ObjBindMethod(this, "OnFieldClick")
         this.RefreshFields()
         this.RefreshMonitorDirection()
@@ -351,7 +361,7 @@ class HotkApp {
         this.RefreshShowOnStartButton()
         this.RefreshStartupGreetingButton()
         this.Tooltips.Add(this.TaskViewButton, "Open Task View (Win + Tab)")
-        this.Tooltips.Add(this.StartupButton, "Start Magix with Windows")
+        this.Tooltips.Add(this.StartupButton, "Start Magix with Windows`nRight-click to open startup folders")
         this.Tooltips.Add(this.ShowOnStartButton, "Show settings when Magix starts")
         this.Tooltips.Add(this.StartupGreetingButton, "Show today's message when Magix starts")
         this.Tooltips.Add(this.CheckUpdatesButton, "Check for updates")
@@ -359,6 +369,41 @@ class HotkApp {
         this.Tooltips.Add(this.AddMappingButton, "Add custom mapping")
         this.Tooltips.Add(this.ResetButton, "Reset all shortcuts to defaults")
         this.Tooltips.Add(this.ShortcutInfo, this.ShortcutHints[1] "`n" this.ShortcutHints[2])
+    }
+
+    AddSection(name, color, top, glyph) {
+        section := GuiSection(this.Window, this.CustomDraw, this.Tooltips, name, color,
+            this.PanelLeft, top, this.PanelRight - this.PanelLeft, this.ContentLeft, this.RightControlEdge,
+            glyph, ObjBindMethod(this, "ToggleSection", name))
+        this.Sections[name] := section
+        return section
+    }
+
+    ToggleSection(name, *) {
+        if this.Capturing {
+            this.StopCapture()
+            this.HideStatus()
+        }
+        section := this.Sections[name]
+        if !this.SetSectionExpanded(name, !section.Expanded)
+            return
+        section.ToggleButton.Focus()
+        this.Tooltips.Hide()
+        this.LayoutMappings()
+    }
+
+    SetSectionExpanded(name, expanded) {
+        section := this.Sections[name]
+        if section.Expanded = expanded
+            return true
+        try this.Store.SetSectionExpanded(name, expanded)
+        catch as err {
+            this.SetStatus("Section save failed", true, err.Message)
+            return false
+        }
+        section.Expanded := expanded
+        section.RefreshToggle()
+        return true
     }
 
     AddCaptureField(key, x, y, width, backdrop, placeholder := "Set shortcut") {
@@ -404,11 +449,19 @@ class HotkApp {
     }
 
     LayoutMappings(revealLast := false, show := false) {
+        desktop := this.Sections["Desktop"]
+        desktop.Place(this.SectionsTop)
+        custom := this.Sections["Custom"]
+        tool := this.Sections["Tool"]
+        toolHeight := tool.HeaderHeight + (tool.Expanded ? tool.BodyHeight : 0)
+        this.MappingTop := desktop.Top + desktop.Height + this.SectionGap
+        this.EmptyWindowHeight := this.MappingTop + this.MappingHeaderHeight + this.SectionGap
+            + toolHeight + this.FooterGap + this.FooterHeight
         count := this.PendingEnabled.Count - HotkeySpec.BuiltInActions.Length
         workArea := this.GetMappingWorkArea()
         availableHeight := (workArea.Bottom - workArea.Top - this.WindowFrameHeight) * 96 / A_ScreenDPI
         maxRows := Floor((availableHeight - this.EmptyWindowHeight) / this.MappingRowSpacing)
-        this.MappingPageSize := Min(count, 2, Max(1, maxRows))
+        this.MappingPageSize := custom.Expanded ? Min(count, 2, Max(1, maxRows)) : 0
         rowTop := this.MappingTop + this.MappingHeaderHeight
         ; Reuse hidden controls when a row is added after a removal or reset.
         while this.MappingRows.Length < count {
@@ -416,18 +469,16 @@ class HotkApp {
             y := rowTop + (action - 1) * this.MappingRowSpacing
             this.MappingRows.Push(this.CreateMappingRow(action, y))
         }
-        this.MappingScrollBar.Visible := this.MappingPageSize < count
-        if this.MappingPageSize < count
-            this.MappingScrollBar.Move(, , , this.MappingPageSize * this.MappingRowSpacing - 4)
+        this.MappingScrollBar.Visible := custom.Expanded && this.MappingPageSize < count
+        if this.MappingScrollBar.Visible
+            this.MappingScrollBar.Move(, rowTop, , this.MappingPageSize * this.MappingRowSpacing - 4)
         this.PositionMappingRows(revealLast ? count : this.MappingOffset)
 
-        panelHeight := this.MappingHeaderHeight + this.MappingPageSize * this.MappingRowSpacing
-        this.MappingBackground.Move(, , , panelHeight)
-        GuiTheme.RoundPanel(this.MappingBackground)
-        DllCall("SetWindowPos", "Ptr", this.MappingBackground.Hwnd, "Ptr", 1,
-            "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13) ; HWND_BOTTOM
+        custom.BodyHeight := this.MappingPageSize * this.MappingRowSpacing
+        custom.Place(this.MappingTop)
+        tool.Place(custom.Top + custom.Height + this.SectionGap)
 
-        footerY := this.MappingTop + panelHeight + this.FooterGap
+        footerY := tool.Top + tool.Height + this.FooterGap
         for label in this.FooterLabels
             label.Move(, footerY)
         for button in [this.CheckUpdatesButton, this.SaveButton]
@@ -469,7 +520,7 @@ class HotkApp {
             for field in row.Fields
                 field.Place(y, visible)
         }
-        if page < count {
+        if page > 0 && page < count {
             info := Buffer(28) ; SCROLLINFO with SIF_RANGE | SIF_PAGE | SIF_POS.
             NumPut("UInt", info.Size, "UInt", 7, "Int", 0, "Int", count - 1,
                 "UInt", page, "Int", this.MappingOffset, info)
@@ -503,6 +554,8 @@ class HotkApp {
             return
         settings := HotkeySpec.CompleteSettings(this.Pending, this.PendingEnabled)
         if settings.Enabled.Count != this.PendingEnabled.Count
+            return
+        if !this.SetSectionExpanded("Custom", true)
             return
         HotkeySpec.AppendMapping(this.Pending, this.PendingEnabled)
         this.LayoutMappings(true)
@@ -609,6 +662,24 @@ class HotkApp {
             this.RefreshStartupButton()
             this.SetStatus("Startup update failed", true, err.Message)
         }
+    }
+
+    ShowStartupMenu(window, control, *) {
+        if !IsObject(control) || control.Hwnd != this.StartupButton.Hwnd
+            return
+        if this.Capturing
+            this.StopCapture()
+        this.Tooltips.Hide()
+        startupMenu := Menu()
+        startupMenu.Add("Startup folder (current user)", ObjBindMethod(this, "OpenStartupFolder", "shell:startup"))
+        startupMenu.Add("Startup folder (all users)", ObjBindMethod(this, "OpenStartupFolder", "shell:common startup"))
+        startupMenu.Show()
+    }
+
+    OpenStartupFolder(folder, *) {
+        try Run('explorer.exe "' folder '"')
+        catch as err
+            this.SetStatus("Could not open startup folder", true, err.Message)
     }
 
     RefreshShowOnStartButton() {

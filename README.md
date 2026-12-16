@@ -22,7 +22,17 @@ and toggle external displays. Shortcuts can be changed in the app.
 Action shortcuts use the French AZERTY number row without Shift. The second
 screen shortcut toggles between **Extend** and **PC screen only**.
 
-The **Restart Snipping Tool** card above **Custom** has a button on the left and
+The first three shortcut groups are inside **Desktop**, followed by **Custom**
+and **Tool**. Use each section's arrow to expand or collapse it. All sections
+start expanded by default, and changes are saved immediately in `config.ini`.
+In **Custom**, the arrow is after **+**; adding a mapping expands the section
+automatically and saves that preference.
+
+Right-click the **Start with Windows** toolbar button to open the startup folder
+for the **current user** (`shell:startup`) or **all users** (`shell:common startup`).
+Left-click the button to toggle starting Magix with Windows.
+
+The **Restart Snipping Tool** row inside **Tool** has a button on the left and
 a shortcut field on the right. Click the field, press your shortcut, then click
 **Save**. The button or saved shortcut force-stops `SnippingTool.exe` and
 `ScreenClippingHost.exe` silently, without administrator privileges. The feedback

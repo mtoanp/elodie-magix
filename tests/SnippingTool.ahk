@@ -43,7 +43,8 @@ try {
     app.SnippingToolButton.GetPos(, &buttonY, , &buttonHeight)
     AssertSnipping(buttonY >= cardY && buttonY + buttonHeight <= cardY + cardHeight,
         "Restart button must fit inside its card.")
-    AssertSnipping(app.MappingTop > cardY + cardHeight, "Restart card must be above Custom.")
+    app.MappingBackground.GetPos(, &customY, , &customHeight)
+    AssertSnipping(cardY > customY + customHeight, "Restart card must be below Custom.")
 
     SnippingTool.DefineProp("Restart", {Call: (*) => 0})
     app.RestartSnippingTool()
