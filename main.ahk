@@ -519,7 +519,7 @@ class HotkApp {
         if this.Visible || show {
             if !this.Visible {
                 this.Window.Show("Hide w" this.WindowWidth " h" this.WindowHeight)
-                GuiTheme.RoundPanel(this.Window, 14, false)
+                GuiTheme.RoundWindow(this.Window, , false)
             }
             ; Grow the parent and its drawing region before revealing clipped children.
             layout.Resize(this.WindowWidth, this.WindowHeight, workArea)

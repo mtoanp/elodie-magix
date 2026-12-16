@@ -17,6 +17,7 @@ class StarterSettingsPopup {
     __New(app) {
         this.App := app
         this.Visible := false
+        this.NativeCorners := false
         this.HoldsSuspension := false
         this.Displayed := Map()
         this.EditorKeys := Map()
@@ -98,7 +99,7 @@ class StarterSettingsPopup {
         this.Note.Text := "Enter or leave a field to save"
         this.Note.SetFont("c8863B8")
         this.Window.Show("Hide w" StarterSettingsPopup.Width " h" StarterSettingsPopup.Height)
-        GuiTheme.RoundPanel(this.Window, 14)
+        this.NativeCorners := GuiTheme.RoundWindow(this.Window)
         WinGetPos(, , &width, &height, this.Window.Hwnd)
         bounds := Buffer(16)
         if !DllCall("GetWindowRect", "Ptr", anchor.Hwnd, "Ptr", bounds)
@@ -303,7 +304,9 @@ class StarterSettingsPopup {
     DrawFrame(control, drawItem) {
         dcOffset := A_PtrSize = 8 ? 32 : 24
         dc := NumGet(drawItem, dcOffset, "Ptr")
-        GuiTheme.PaintRoundedRect(dc, drawItem + dcOffset + A_PtrSize, 0xFFF8FB, 0xE3CFE4, 0xFFF8FB, 14)
+        ; Windows 11 draws the border itself, following its own corner radius.
+        border := this.NativeCorners ? 0xFFF8FB : GuiTheme.WindowBorderColor
+        GuiTheme.PaintRoundedRect(dc, drawItem + dcOffset + A_PtrSize, 0xFFF8FB, border, 0xFFF8FB, 14)
         return true
     }
 

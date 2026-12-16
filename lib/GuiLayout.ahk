@@ -130,7 +130,7 @@ class GuiLayout {
             "Int", x, "Int", newY, "Int", newWidth + frameWidth, "Int", newHeight + frameHeight,
             "UInt", 0x14, "Int") ; NOACTIVATE | NOZORDER
             throw OSError(A_LastError, "Resizing the settings window")
-        GuiTheme.RoundPanel(this.Window, 14, false)
+        GuiTheme.RoundWindow(this.Window, , false)
     }
 
     Paint() {

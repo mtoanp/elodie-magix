@@ -144,7 +144,22 @@ class GuiTheme {
     static ShortcutHintColors := [
         {Fill: 0xEBE1F7, Text: 0x694395},
         {Fill: 0xE7EAF7, Text: 0x475782}]
+    static WindowBorderColor := 0xE3CFE4
     static GraphicsToken := 0
+
+    ; Windows 11 composites antialiased corners; window regions have hard pixel edges.
+    ; Returns true when Windows draws the corners and border.
+    static RoundWindow(window, radius := 14, redraw := true) {
+        static CornerPreference := 33, BorderColor := 34, RoundCorners := 2
+        if !DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", window.Hwnd, "UInt", CornerPreference,
+            "Int*", RoundCorners, "UInt", 4, "Int") {
+            DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", window.Hwnd, "UInt", BorderColor,
+                "UInt*", this.ColorRef(this.WindowBorderColor), "UInt", 4, "Int")
+            return true
+        }
+        this.RoundPanel(window, radius, redraw) ; Windows 10
+        return false
+    }
 
     static RoundPanel(control, radius := 8, redraw := true) {
         bounds := Buffer(16)
