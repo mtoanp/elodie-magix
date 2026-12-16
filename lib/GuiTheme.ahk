@@ -137,6 +137,8 @@ class GuiTheme {
         Border: 0xD9CBEA, Accent: 0x8054A8}
     static AddMappingButtonColors := {Hover: 0xD0EBD8, Pressed: 0xB8DFC7, Accent: 0x26724B}
     static RemoveMappingButtonColors := {Hover: 0xF8DDE4, Pressed: 0xF3C9D3, Accent: 0xB84259}
+    static CloseButtonColors := {Hover: 0xF2CADC, Pressed: 0xE8B4CB,
+        Border: 0xE7C3D4, Accent: 0xA54871}
     static TooltipStyle := {Fill: 0xF3E9FC, Text: 0x543076, Radius: 7, PaddingX: 10, PaddingY: 6}
     static StatusTextColors := Map("guide", 0x694395, "success", 0x226044, "error", 0xB42318)
     static ShortcutHintColors := [
@@ -144,21 +146,7 @@ class GuiTheme {
         {Fill: 0xE7EAF7, Text: 0x475782}]
     static GraphicsToken := 0
 
-    static BlendTitleBar(window) {
-        color := this.ColorRef(Integer("0x" window.BackColor))
-        ; Match the native border and caption to the client background, including
-        ; the area behind the close button. Windows 10 keeps its native colors
-        ; when DWM rejects these Windows 11 attributes.
-        for attribute in [34, 35] ; DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR
-            DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", window.Hwnd, "UInt", attribute,
-                "UInt*", &color, "UInt", 4, "Int")
-        ; Caption text only; Windows controls the native close-button glyph.
-        textColor := this.ColorRef(this.UtilityButtonColors.Accent)
-        DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", window.Hwnd, "UInt", 36, ; DWMWA_TEXT_COLOR
-            "UInt*", &textColor, "UInt", 4, "Int")
-    }
-
-    static RoundPanel(control, radius := 8) {
+    static RoundPanel(control, radius := 8, redraw := true) {
         bounds := Buffer(16)
         if !DllCall("GetClientRect", "Ptr", control.Hwnd, "Ptr", bounds, "Int")
             throw OSError(A_LastError, "Reading panel bounds")
@@ -168,12 +156,22 @@ class GuiTheme {
             "Int", diameter, "Int", diameter, "Ptr")
         if !region
             throw OSError(A_LastError, "Rounding a panel")
-        if !DllCall("SetWindowRgn", "Ptr", control.Hwnd, "Ptr", region, "Int", true, "Int") {
+        current := DllCall("gdi32\CreateRectRgn", "Int", 0, "Int", 0, "Int", 0, "Int", 0, "Ptr")
+        same := current && DllCall("GetWindowRgn", "Ptr", control.Hwnd, "Ptr", current, "Int")
+            && DllCall("gdi32\EqualRgn", "Ptr", region, "Ptr", current, "Int")
+        if current
+            DllCall("gdi32\DeleteObject", "Ptr", current)
+        if same {
+            DllCall("gdi32\DeleteObject", "Ptr", region)
+            return false
+        }
+        if !DllCall("SetWindowRgn", "Ptr", control.Hwnd, "Ptr", region, "Int", redraw, "Int") {
             errorCode := A_LastError
             DllCall("gdi32\DeleteObject", "Ptr", region)
             throw OSError(errorCode, "Applying rounded panel corners")
         }
         ; Windows owns the region after SetWindowRgn succeeds.
+        return true
     }
 
     static StartGraphics() {
@@ -199,7 +197,7 @@ class GuiTheme {
         this.GraphicsToken := 0
     }
 
-    static PaintRoundedRect(dc, bounds, fill, border, backdrop, radius := 9) {
+    static PaintRoundedRect(dc, bounds, fill, border, backdrop := unset, radius := 9) {
         this.StartGraphics()
         x := NumGet(bounds, 0, "Int")
         y := NumGet(bounds, 4, "Int")
@@ -215,14 +213,15 @@ class GuiTheme {
         graphics := brush := path := pen := 0
         try {
             if DllCall("gdiplus\GdipCreateFromHDC", "Ptr", dc, "Ptr*", &graphics)
-                || DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xFF000000 | backdrop, "Ptr*", &brush)
+                || DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xFF000000 | (IsSet(backdrop) ? backdrop : fill), "Ptr*", &brush)
                 || DllCall("gdiplus\GdipCreatePath", "Int", 0, "Ptr*", &path)
                 || DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFF000000 | border,
                     "Float", stroke, "Int", 2, "Ptr*", &pen)
                 throw Error("Could not prepare the rounded control.")
 
-            DllCall("gdiplus\GdipFillRectangleI", "Ptr", graphics, "Ptr", brush,
-                "Int", x, "Int", y, "Int", width, "Int", height)
+            if IsSet(backdrop)
+                DllCall("gdiplus\GdipFillRectangleI", "Ptr", graphics, "Ptr", brush,
+                    "Int", x, "Int", y, "Int", width, "Int", height)
             DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", graphics, "Int", 4) ; AntiAlias
             DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", graphics, "Int", 4) ; Half-pixel sampling
             corners := [[left, top, 180], [right - diameter, top, 270],
@@ -331,6 +330,56 @@ class GuiTheme {
         } finally {
             if savedDc
                 DllCall("gdi32\RestoreDC", "Ptr", dc, "Int", savedDc)
+        }
+        return 4
+    }
+
+    static DrawCloseButton(button, notification, backgroundBrush := 0) {
+        if NumGet(notification, A_PtrSize = 8 ? 24 : 12, "UInt") != 1
+            return 0
+        dc := NumGet(notification, A_PtrSize = 8 ? 32 : 16, "Ptr")
+        bounds := notification + (A_PtrSize = 8 ? 40 : 20)
+        state := NumGet(notification, A_PtrSize = 8 ? 64 : 40, "UInt")
+        colors := this.CloseButtonColors
+        fill := (state & 1) ? colors.Pressed : (state & 0x40) ? colors.Hover : 0xFFF8FB
+        border := (state & 0x41) ? ((state & 0x10) ? colors.Accent : colors.Border) : 0xFFF8FB
+        if backgroundBrush {
+            ; Continue the window image beneath the button, including its rounded corners.
+            origin := Buffer(8, 0)
+            parent := DllCall("GetParent", "Ptr", button.Hwnd, "Ptr")
+            DllCall("MapWindowPoints", "Ptr", button.Hwnd, "Ptr", parent, "Ptr", origin, "UInt", 1)
+            previousOrigin := Buffer(8)
+            DllCall("gdi32\SetBrushOrgEx", "Ptr", dc,
+                "Int", -NumGet(origin, 0, "Int"), "Int", -NumGet(origin, 4, "Int"), "Ptr", previousOrigin)
+            DllCall("FillRect", "Ptr", dc, "Ptr", bounds, "Ptr", backgroundBrush)
+            DllCall("gdi32\SetBrushOrgEx", "Ptr", dc,
+                "Int", NumGet(previousOrigin, 0, "Int"), "Int", NumGet(previousOrigin, 4, "Int"), "Ptr", 0)
+            if state & 0x41
+                this.PaintRoundedRect(dc, bounds, fill, border, , 10)
+        } else
+            this.PaintRoundedRect(dc, bounds, fill, border, 0xFFF8FB, 10)
+        scale := DllCall("GetDpiForWindow", "Ptr", button.Hwnd, "UInt") / 96
+        centerX := (NumGet(bounds, 0, "Int") + NumGet(bounds, 8, "Int")) / 2
+        centerY := (NumGet(bounds, 4, "Int") + NumGet(bounds, 12, "Int")) / 2
+        half := 5 * scale
+        graphics := pen := 0
+        try {
+            if DllCall("gdiplus\GdipCreateFromHDC", "Ptr", dc, "Ptr*", &graphics)
+                || DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFF000000 | colors.Accent,
+                    "Float", 1.8 * scale, "Int", 2, "Ptr*", &pen)
+                throw Error("Could not draw the close button.")
+            DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", graphics, "Int", 4)
+            DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", graphics, "Int", 4)
+            DllCall("gdiplus\GdipSetPenLineCap197819", "Ptr", pen, "Int", 2, "Int", 2, "Int", 0)
+            DllCall("gdiplus\GdipDrawLine", "Ptr", graphics, "Ptr", pen,
+                "Float", centerX - half, "Float", centerY - half, "Float", centerX + half, "Float", centerY + half)
+            DllCall("gdiplus\GdipDrawLine", "Ptr", graphics, "Ptr", pen,
+                "Float", centerX + half, "Float", centerY - half, "Float", centerX - half, "Float", centerY + half)
+        } finally {
+            if pen
+                DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
+            if graphics
+                DllCall("gdiplus\GdipDeleteGraphics", "Ptr", graphics)
         }
         return 4
     }

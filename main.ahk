@@ -31,6 +31,8 @@
 #Include %A_LineFile%\..\lib\WindowPinning.ahk
 #Include %A_LineFile%\..\lib\WindowFeedback.ahk
 #Include %A_LineFile%\..\lib\GuiTheme.ahk
+#Include %A_LineFile%\..\lib\GuiLayout.ahk
+#Include %A_LineFile%\..\lib\GuiTitleBar.ahk
 #Include %A_LineFile%\..\lib\GuiInputField.ahk
 #Include %A_LineFile%\..\lib\GuiSection.ahk
 #Include %A_LineFile%\..\lib\StartupManager.ahk
@@ -172,43 +174,48 @@ class HotkApp {
         centerX := this.WindowWidth // 2
         panelOptions := "x" panelLeft " w" (this.PanelRight - panelLeft)
 
-        this.Window := Gui("-MaximizeBox -MinimizeBox",
+        headerHeight := GuiTitleBar.Height
+        this.Window := Gui("-Caption -MaximizeBox -MinimizeBox",
             GetAppMetadataValue("Name", "Elodie Magix", "ProductName"))
         this.Window.BackColor := "FFF8FB"
-        this.Window.Opt("+0x2000000") ; WS_CLIPCHILDREN keeps background paint below controls.
-        GuiTheme.BlendTitleBar(this.Window)
+        ; Clip child controls and present each layout repaint through one shared buffer.
+        this.Window.Opt("+0x2000000 +E0x02000000") ; WS_CLIPCHILDREN | WS_EX_COMPOSITED
         this.CustomDraw := GuiCustomDraw(this.Window)
+        this.Tooltips := ControlTooltips(this.Window)
+        this.TitleBar := GuiTitleBar(this.Window, this.CustomDraw, this.Tooltips, this.WindowWidth,
+            this.Window.Title, ObjBindMethod(this, "Hide"), , true)
         this.Window.SetFont("s18 cC25478", "Segoe Script")
-        heading := this.Window.AddText("x" contentLeft " y20 h44 BackgroundTrans",
-            GetAppMetadataValue("HeaderTitle", "For Elodie, my love"))
+        heading := this.Window.AddText("x" contentLeft " y" (headerHeight + 20) " h44 BackgroundTrans",
+        GetAppMetadataValue("HeaderTitle", "For Elodie, my love"))
         this.Window.SetFont("s10 c344054", "Segoe UI")
-        subtitle := this.Window.AddText("x" contentLeft " y64 w" contentWidth " h28 +0x200 c8863B8 BackgroundTrans",
-            GetAppMetadataValue("HeaderSubtitle", "Keep up the good work baby !"))
+        subtitle := this.Window.AddText("x" contentLeft " y" (headerHeight + 64) " w" contentWidth " h28 +0x200 c8863B8 BackgroundTrans",
+        GetAppMetadataValue("HeaderSubtitle", "Keep up the good work baby !"))
         subtitle.SetFont("s11", "Segoe Script")
         for control in [heading, subtitle]
             this.CustomDraw.BackgroundTexts[control.Hwnd] := true
         this.ToolbarColor := "F6EFF7"
-        toolbarBackground := this.Window.AddText(panelOptions " y100 h42 +0x4000000 Background"
-            this.ToolbarColor, "")
-        this.TaskViewButton := this.Window.AddText("x" contentLeft " y110 w24 h24 Center +0x200 c667085 Background"
-            this.ToolbarColor, Chr(0xE80F))
+        toolbarBackground := this.Window.AddText(panelOptions " y" (headerHeight + 100) " h42 +0x4000000 Background"
+        this.ToolbarColor, "")
+        this.TaskViewButton := this.Window.AddText("x" contentLeft " y" (headerHeight + 110) " w24 h24 Center +0x200 c667085 Background"
+        this.ToolbarColor, Chr(0xE80F))
         this.TaskViewButton.SetFont("s14 cC25478", "Segoe MDL2 Assets")
         this.TaskViewButton.OnEvent("Click", ObjBindMethod(this, "ShowTaskView"))
-        this.StartupButton := this.Window.AddText("x" (contentLeft + 30) " y110 w24 h24 Center +0x200 Background"
+        this.StartupButton := this.Window.AddText("x" (contentLeft + 30) " y" (headerHeight + 110) " w24 h24 Center +0x200 Background"
         this.ToolbarColor, Chr(0xE7E8))
         this.StartupButton.OnEvent("Click", ObjBindMethod(this, "ToggleStartup"))
-        this.ShowOnStartButton := this.Window.AddText("x" (contentLeft + 60) " y110 w24 h24 Center +0x200 Background"
+        this.ShowOnStartButton := this.Window.AddText("x" (contentLeft + 60) " y" (headerHeight + 110) " w24 h24 Center +0x200 Background"
         this.ToolbarColor, Chr(0xE890))
         this.ShowOnStartButton.OnEvent("Click", ObjBindMethod(this, "ToggleShowOnStart"))
-        this.StartupGreetingButton := this.Window.AddText("x" (contentLeft + 90) " y110 w24 h24 Center +0x200 Background"
+        this.StartupGreetingButton := this.Window.AddText("x" (contentLeft + 90) " y" (headerHeight + 110) " w24 h24 Center +0x200 Background"
         this.ToolbarColor, Chr(0x2665))
         this.StartupGreetingButton.OnEvent("Click", ObjBindMethod(this, "ToggleStartupGreeting"))
         ; SS_NOTIFY allows hover tracking; this label deliberately has no click action.
-        this.ShortcutInfo := this.Window.AddText("x" (contentLeft + 120) " y110 w24 h24 Center +0x300 c8863B8 Background"
+        this.ShortcutInfo := this.Window.AddText("x" (contentLeft + 120) " y" (headerHeight + 110) " w24 h24 Center +0x300 c8863B8 Background"
         this.ToolbarColor, "!")
         this.ShortcutInfo.SetFont("s14 bold", "Segoe UI")
         statusX := contentLeft + 154
-        this.Status := this.Window.AddButton("x" statusX " y108 w" (this.RightControlEdge - statusX) " h26 -Tabstop",
+        this.Status := this.Window.AddButton("x" statusX " y" (headerHeight + 108) " w" (this.RightControlEdge -
+            statusX) " h26 -Tabstop",
         "")
         this.Status.SetFont("s9", "Segoe UI")
         this.Status.OnEvent("Click", ObjBindMethod(this, "ShowStatusDetails"))
@@ -222,9 +229,8 @@ class HotkApp {
         this.FieldKeys := Map()
         this.EnableButtons := Map()
         this.RowBackgrounds := Map()
-        this.Tooltips := ControlTooltips(this.Window)
         this.Sections := Map()
-        this.SectionsTop := 148
+        this.SectionsTop := headerHeight + 148
         this.SectionGap := 4
         desktop := this.AddSection("Desktop", "F6EFF7", this.SectionsTop, Chr(0xE7F4))
         actionHelp := Map(
@@ -287,6 +293,7 @@ class HotkApp {
         this.MappingColor := "F5EFF8"
         this.MappingRows := []
         this.MappingOffset := 0
+        this.MappingScrollState := ""
         custom := this.AddSection("Custom", this.MappingColor, this.MappingTop, Chr(0xE713))
         this.MappingHeaderHeight := custom.HeaderHeight
         this.MappingBackground := custom.Background
@@ -473,8 +480,9 @@ class HotkApp {
     }
 
     LayoutMappings(revealLast := false, show := false) {
+        layout := GuiLayout(this.Window)
         desktop := this.Sections["Desktop"]
-        desktop.Place(this.SectionsTop)
+        desktop.Place(this.SectionsTop, layout)
         custom := this.Sections["Custom"]
         tool := this.Sections["Tool"]
         toolHeight := tool.HeaderHeight + (tool.Expanded ? tool.BodyHeight : 0)
@@ -493,28 +501,34 @@ class HotkApp {
             y := rowTop + (action - 1) * this.MappingRowSpacing
             this.MappingRows.Push(this.CreateMappingRow(action, y))
         }
-        this.MappingScrollBar.Visible := custom.Expanded && this.MappingPageSize < count
-        if this.MappingScrollBar.Visible
-            this.MappingScrollBar.Move(, rowTop, , this.MappingPageSize * this.MappingRowSpacing - 4)
-        this.PositionMappingRows(revealLast ? count : this.MappingOffset)
+        layout.Place(this.MappingScrollBar, rowTop, custom.Expanded && this.MappingPageSize < count,
+            Max(1, this.MappingPageSize * this.MappingRowSpacing - 4))
+        this.PositionMappingRows(revealLast ? count : this.MappingOffset, layout)
 
         custom.BodyHeight := this.MappingPageSize * this.MappingRowSpacing
-        custom.Place(this.MappingTop)
-        tool.Place(custom.Top + custom.Height + this.SectionGap)
+        custom.Place(this.MappingTop, layout)
+        tool.Place(custom.Top + custom.Height + this.SectionGap, layout)
 
         footerY := tool.Top + tool.Height + this.FooterGap
         for label in this.FooterLabels
-            label.Move(, footerY)
+            layout.Place(label, footerY)
         for button in [this.CheckUpdatesButton, this.SaveButton]
-            button.Move(, footerY + 30)
-        this.ResetButton.Move(, footerY + this.ResetButtonOffset)
+            layout.Place(button, footerY + 30)
+        layout.Place(this.ResetButton, footerY + this.ResetButtonOffset)
         this.WindowHeight := footerY + this.FooterHeight
         if this.Visible || show {
-            this.Window.Show((show ? "" : "NA ") "w" this.WindowWidth " h" this.WindowHeight)
-            WinGetPos(, &y, , &height, this.Window.Hwnd)
-            position := Max(workArea.Top, Min(y, workArea.Bottom - height))
-            if position != y
-                WinMove(, position, , , this.Window.Hwnd)
+            if !this.Visible {
+                this.Window.Show("Hide w" this.WindowWidth " h" this.WindowHeight)
+                GuiTheme.RoundPanel(this.Window, 14, false)
+            }
+            ; Grow the parent and its drawing region before revealing clipped children.
+            layout.Resize(this.WindowWidth, this.WindowHeight, workArea)
+        }
+        layout.Apply(false)
+        if this.Visible || show {
+            if show
+                this.Window.Show()
+            layout.Paint()
         }
     }
 
@@ -528,7 +542,10 @@ class HotkApp {
         return { Top: top, Bottom: bottom }
     }
 
-    PositionMappingRows(offset) {
+    PositionMappingRows(offset, layout := unset) {
+        ownLayout := !IsSet(layout)
+        if ownLayout
+            layout := GuiLayout(this.Window)
         count := this.PendingEnabled.Count - HotkeySpec.BuiltInActions.Length
         page := this.MappingPageSize
         this.MappingOffset := Min(Max(0, offset), count - page)
@@ -536,20 +553,24 @@ class HotkApp {
             index := action - this.MappingOffset
             visible := index >= 1 && index <= page
             y := this.MappingTop + this.MappingHeaderHeight + (index - 1) * this.MappingRowSpacing
-            for control in row.Controls {
-                if visible
-                    control.Move(, y)
-                control.Visible := visible
-            }
+            for control in row.Controls
+                layout.Place(control, y, visible)
             for field in row.Fields
-                field.Place(y, visible)
+                field.Place(y, visible, layout)
         }
         if page > 0 && page < count {
-            info := Buffer(28) ; SCROLLINFO with SIF_RANGE | SIF_PAGE | SIF_POS.
-            NumPut("UInt", info.Size, "UInt", 7, "Int", 0, "Int", count - 1,
-                "UInt", page, "Int", this.MappingOffset, info)
-            DllCall("SetScrollInfo", "Ptr", this.MappingScrollBar.Hwnd, "Int", 2, "Ptr", info, "Int", true, "Int")
+            state := count ":" page ":" this.MappingOffset
+            if state != this.MappingScrollState {
+                info := Buffer(28) ; SCROLLINFO with SIF_RANGE | SIF_PAGE | SIF_POS.
+                NumPut("UInt", info.Size, "UInt", 7, "Int", 0, "Int", count - 1,
+                    "UInt", page, "Int", this.MappingOffset, info)
+                DllCall("SetScrollInfo", "Ptr", this.MappingScrollBar.Hwnd, "Int", 2, "Ptr", info, "Int", false, "Int")
+                layout.Invalidate(this.MappingScrollBar)
+                this.MappingScrollState := state
+            }
         }
+        if ownLayout
+            layout.Apply()
     }
 
     OnMappingScroll(wParam, lParam, *) {
@@ -1261,6 +1282,7 @@ class HotkApp {
         if this.Capturing
             this.StopCapture()
         this.Feedback.Stop()
+        this.TitleBar.Destroy()
         this.Tooltips.Destroy()
         this.CustomDraw.Destroy()
     }

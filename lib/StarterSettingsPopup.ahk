@@ -2,6 +2,7 @@
 #Include %A_LineFile%\..\GuiTheme.ahk
 #Include %A_LineFile%\..\ControlTooltips.ahk
 #Include %A_LineFile%\..\GuiInputField.ahk
+#Include %A_LineFile%\..\GuiTitleBar.ahk
 
 class StarterSettingsPopup {
     static Width := 328
@@ -28,18 +29,10 @@ class StarterSettingsPopup {
         frame := this.Window.AddText("x0 y0 w" StarterSettingsPopup.Width " h" StarterSettingsPopup.Height " +0x400000D"
         )
         this.Draw.Add(frame, ObjBindMethod(this, "DrawFrame"))
-        this.Window.SetFont("s13 cC25478", "Segoe Script")
-        this.Window.AddText("x18 y14 w220 h30 BackgroundFFF8FB", "Today's message")
-        this.PreviewButton := this.Window.AddButton("x248 y12 w28 h28", Chr(0x25B6))
-        this.PreviewButton.SetFont("s9", "Segoe UI Symbol")
-        this.PreviewButton.OnEvent("Click", ObjBindMethod(this, "Preview"))
-        this.Draw.Add(this.PreviewButton, (button, data) => GuiTheme.DrawUtilityButton(button, data, true))
-        this.Tooltips.Add(this.PreviewButton, "Preview message")
-        this.CloseButton := this.Window.AddButton("x282 y12 w28 h28", Chr(0xD7))
-        this.CloseButton.SetFont("s12", "Segoe UI")
-        this.CloseButton.OnEvent("Click", ObjBindMethod(this, "Hide"))
-        this.Draw.Add(this.CloseButton, (button, data) => GuiTheme.DrawUtilityButton(button, data, true))
-        this.Tooltips.Add(this.CloseButton, "Close options")
+        this.TitleBar := GuiTitleBar(this.Window, this.Draw, this.Tooltips, StarterSettingsPopup.Width,
+            "Today's message", ObjBindMethod(this, "Hide"), ObjBindMethod(this, "Preview"))
+        this.PreviewButton := this.TitleBar.PreviewButton
+        this.CloseButton := this.TitleBar.CloseButton
         this.Window.SetFont("s9 c806A8A", "Segoe UI")
         this.Window.AddText("x18 y58 w292 h18 BackgroundFFF8FB", "Position")
         this.PositionButtons := Map()
@@ -344,6 +337,7 @@ class StarterSettingsPopup {
     Destroy() {
         OnMessage(0x0006, this.ActivateCallback, 0)
         OnMessage(0x0100, this.KeyCallback, 0)
+        this.TitleBar.Destroy()
         this.RestoreSuspension()
         this.Tooltips.Destroy()
         this.Draw.Destroy()

@@ -1,5 +1,6 @@
 #Requires AutoHotkey v2.0
 #Include %A_LineFile%\..\GuiTheme.ahk
+#Include %A_LineFile%\..\GuiLayout.ahk
 
 ; A rounded frame around a native Edit, with room for an optional clear action.
 class GuiInputField {
@@ -91,19 +92,19 @@ class GuiInputField {
             this.Edit.Focus()
     }
 
-    Place(y, visible) {
-        if visible {
-            this.Frame.Move(, y)
-            this.Edit.Move(, y + this.EditTop)
-            if this.Hint
-                this.Hint.Move(, y + this.EditTop)
-            if this.ClearButton
-                this.ClearButton.Move(, y + this.ClearTop)
-        }
+    Place(y, visible, layout := unset) {
+        ownLayout := !IsSet(layout)
+        if ownLayout
+            layout := GuiLayout(this.Frame.Gui)
+        layout.Place(this.Frame, y, visible)
+        layout.Place(this.Edit, y + this.EditTop, visible)
+        if this.Hint
+            layout.Place(this.Hint, y + this.EditTop, visible && this.ShowHint)
+        if this.ClearButton
+            layout.Place(this.ClearButton, y + this.ClearTop, visible && this.HasValue)
         this.Shown := visible
-        this.Frame.Visible := visible
-        this.Edit.Visible := visible
-        this.RefreshAccessories()
+        if ownLayout
+            layout.Apply()
     }
 
     ; Set the display of a read-only shortcut field. Regular edits use Edit.Value.

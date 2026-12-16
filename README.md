@@ -22,6 +22,9 @@ and toggle external displays. Shortcuts can be changed in the app.
 Action shortcuts use the French AZERTY number row without Shift. The second
 screen shortcut toggles between **Extend** and **PC screen only**.
 
+Drag the title bar on the main window or today's message settings popup to move
+it. Both use the same rose-colored **X** button to hide the window.
+
 The first three shortcut groups are inside **Desktop**, followed by **Custom**
 and **Tool**. Use each section's arrow to expand or collapse it. All sections
 start expanded by default, and changes are saved immediately in `config.ini`.

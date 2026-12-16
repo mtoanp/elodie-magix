@@ -1,5 +1,6 @@
 #Requires AutoHotkey v2.0
 #Include %A_LineFile%\..\GuiTheme.ahk
+#Include %A_LineFile%\..\GuiLayout.ahk
 
 ; A collapsible card whose body keeps its positions relative to the header.
 class GuiSection {
@@ -50,23 +51,23 @@ class GuiSection {
         this.Fields.Push({Field: field, Offset: y - this.Top})
     }
 
-    Place(top) {
+    Place(top, layout := unset) {
+        ownLayout := !IsSet(layout)
+        if ownLayout
+            layout := GuiLayout(this.Background.Gui)
         this.Top := top
         this.Height := this.HeaderHeight + (this.Expanded ? this.BodyHeight : 0)
-        this.Background.Move(, top, , this.Height)
-        GuiTheme.RoundPanel(this.Background)
+        layout.Place(this.Background, top, , this.Height, 8)
         for entry in this.HeaderControls
-            entry.Control.Move(, top + entry.Offset)
-        for entry in this.Controls {
-            if this.Expanded
-                entry.Control.Move(, top + entry.Offset)
-            entry.Control.Visible := this.Expanded
-        }
+            layout.Place(entry.Control, top + entry.Offset)
+        for entry in this.Controls
+            layout.Place(entry.Control, top + entry.Offset, this.Expanded)
         for entry in this.Fields
-            entry.Field.Place(top + entry.Offset, this.Expanded)
+            entry.Field.Place(top + entry.Offset, this.Expanded, layout)
         ; Keep nested cards and their controls above the outer background.
-        DllCall("SetWindowPos", "Ptr", this.Background.Hwnd, "Ptr", 1,
-            "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13) ; HWND_BOTTOM
+        layout.Lower(this.Background)
+        if ownLayout
+            layout.Apply()
     }
 
     RefreshToggle() {
