@@ -51,6 +51,7 @@ if A_IsCompiled || A_LineFile = A_ScriptFullPath {
 class HotkApp {
     __New(configPath := A_ScriptDir "\config.ini") {
         appIni := ReadAppIni()
+        this.BackgroundImage := ReadIniSection(appIni, "Interface").Get("BackgroundImage", "true") = "true"
         this.DefaultKeys := HotkeySpec.Defaults(ReadIniSection(appIni, "DefaultKey"))
         this.Starter := StartupGreeting(ReadIniSection(appIni, "Starter"))
         this.StartupMessages := []
@@ -172,17 +173,22 @@ class HotkApp {
         this.Window := Gui("-MaximizeBox -MinimizeBox",
             GetAppMetadataValue("Name", "Elodie Magix", "ProductName"))
         this.Window.BackColor := "FFF8FB"
+        this.Window.Opt("+0x2000000") ; WS_CLIPCHILDREN keeps background paint below controls.
         GuiTheme.BlendTitleBar(this.Window)
         this.CustomDraw := GuiCustomDraw(this.Window)
         this.Window.SetFont("s18 cC25478", "Segoe Script")
-        heading := this.Window.AddText("x" contentLeft " y20 h44",
+        heading := this.Window.AddText("x" contentLeft " y20 h44 BackgroundTrans",
             GetAppMetadataValue("HeaderTitle", "For Elodie, my love"))
         heading.GetPos(&headingX, , &headingWidth)
-        this.Window.AddText("x" (headingX + headingWidth + 6)
-        " y20 w42 h44 Center +0x200 cD86B8A", Chr(0x2665)).SetFont("s30", "Segoe UI Symbol")
+        heart := this.Window.AddText("x" (headingX + headingWidth + 6)
+        " y20 w42 h44 Center +0x200 cD86B8A BackgroundTrans", Chr(0x2665))
+        heart.SetFont("s30", "Segoe UI Symbol")
         this.Window.SetFont("s10 c344054", "Segoe UI")
-        this.Window.AddText("x" contentLeft " y64 w" contentWidth " h28 +0x200 c8863B8",
-            GetAppMetadataValue("HeaderSubtitle", "Keep up the good work baby !")).SetFont("s11", "Segoe Script")
+        subtitle := this.Window.AddText("x" contentLeft " y64 w" contentWidth " h28 +0x200 c8863B8 BackgroundTrans",
+            GetAppMetadataValue("HeaderSubtitle", "Keep up the good work baby !"))
+        subtitle.SetFont("s11", "Segoe Script")
+        for control in [heading, heart, subtitle]
+            this.CustomDraw.BackgroundTexts[control.Hwnd] := true
         this.ToolbarColor := "F6EFF7"
         toolbarBackground := this.Window.AddText(panelOptions " y100 h42 +0x4000000 Background"
             this.ToolbarColor, "")
@@ -336,6 +342,7 @@ class HotkApp {
         copyright := this.Window.AddText("x" (centerX - 44) " y" footerY " w88 h26 Center +0x200 BackgroundTrans",
         "@2026")
         copyright.SetFont("s7 cE8B200", "Segoe Script")
+        this.CustomDraw.BackgroundTexts[copyright.Hwnd] := true
         this.FooterLabels := [version, signature, copyright]
         this.ResetButton := this.Window.AddButton("x" (centerX - resetButtonSize // 2)
         " y" (footerY + this.ResetButtonOffset) " w" resetButtonSize " h" resetButtonSize " Center", Chr(0x21BA))
@@ -370,6 +377,15 @@ class HotkApp {
         this.Tooltips.Add(this.AddMappingButton, "Add custom mapping")
         this.Tooltips.Add(this.ResetButton, "Reset all shortcuts to defaults")
         this.Tooltips.Add(this.ShortcutInfo, this.ShortcutHints[1] "`n" this.ShortcutHints[2])
+        if this.BackgroundImage {
+            backgroundPath := A_ScriptDir "\assets\background.png"
+            if A_IsCompiled {
+                backgroundPath := A_Temp "\Elodie Magix-background.png"
+                FileInstall("assets\background.png", backgroundPath, true)
+            }
+            this.CustomDraw.SetBackground(backgroundPath, this.WindowWidth,
+                this.EmptyWindowHeight + 2 * this.MappingRowSpacing, this.Window.BackColor)
+        }
     }
 
     AddSection(name, color, top, glyph) {

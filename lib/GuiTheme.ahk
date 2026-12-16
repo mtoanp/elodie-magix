@@ -6,6 +6,8 @@ class GuiCustomDraw {
     __New(window) {
         this.Hwnd := window.Hwnd
         this.Controls := Map()
+        this.BackgroundBrush := 0
+        this.BackgroundTexts := Map()
         this.Callback := CallbackCreate(ObjBindMethod(this, "WindowProc"), "Fast", 6)
         if !DllCall("comctl32\SetWindowSubclass", "Ptr", this.Hwnd,
             "Ptr", this.Callback, "UPtr", this.Callback, "UPtr", 0, "Int") {
@@ -19,8 +21,69 @@ class GuiCustomDraw {
         this.Controls[control.Hwnd] := {Control: control, Draw: draw}
     }
 
+    SetBackground(path, width, canvasHeight, backdrop) {
+        GuiTheme.StartGraphics()
+        image := bitmap := graphics := handle := 0
+        try {
+            if DllCall("gdiplus\GdipLoadImageFromFile", "Str", path, "Ptr*", &image)
+                || DllCall("gdiplus\GdipGetImageWidth", "Ptr", image, "UInt*", &imageWidth := 0)
+                || DllCall("gdiplus\GdipGetImageHeight", "Ptr", image, "UInt*", &imageHeight := 0)
+                throw Error("Could not load the window background.")
+            scale := DllCall("GetDpiForWindow", "Ptr", this.Hwnd, "UInt") / 96
+            width := Max(1, Round(width * scale))
+            height := Max(1, Round(imageHeight * width / imageWidth))
+            ; Pad to the largest section layout so the brush never tiles inside the window.
+            canvasHeight := Max(height, Round(canvasHeight * scale))
+            if DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", width, "Int", canvasHeight,
+                "Int", 0, "Int", 0x26200A, "Ptr", 0, "Ptr*", &bitmap)
+                || DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", bitmap, "Ptr*", &graphics)
+                throw Error("Could not prepare the window background.")
+            color := 0xFF000000 | Integer("0x" backdrop)
+            DllCall("gdiplus\GdipGraphicsClear", "Ptr", graphics, "UInt", color)
+            DllCall("gdiplus\GdipSetInterpolationMode", "Ptr", graphics, "Int", 7)
+            DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", graphics, "Int", 4)
+            if DllCall("gdiplus\GdipDrawImageRectI", "Ptr", graphics, "Ptr", image,
+                "Int", 0, "Int", 0, "Int", width, "Int", height)
+                || DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", bitmap, "Ptr*", &handle, "UInt", color)
+                throw Error("Could not render the window background.")
+            brush := DllCall("gdi32\CreatePatternBrush", "Ptr", handle, "Ptr")
+            if !brush
+                throw OSError(A_LastError, "Caching the window background")
+            if this.BackgroundBrush
+                DllCall("gdi32\DeleteObject", "Ptr", this.BackgroundBrush)
+            this.BackgroundBrush := brush
+        } finally {
+            if graphics
+                DllCall("gdiplus\GdipDeleteGraphics", "Ptr", graphics)
+            if bitmap
+                DllCall("gdiplus\GdipDisposeImage", "Ptr", bitmap)
+            if image
+                DllCall("gdiplus\GdipDisposeImage", "Ptr", image)
+            if handle
+                DllCall("gdi32\DeleteObject", "Ptr", handle)
+        }
+    }
+
     WindowProc(hwnd, message, wParam, lParam, subclassId, referenceData) {
         switch message {
+            case 0x0014: ; WM_ERASEBKGND paints the cached image below native child windows.
+                if this.BackgroundBrush {
+                    bounds := Buffer(16)
+                    DllCall("GetClientRect", "Ptr", hwnd, "Ptr", bounds)
+                    DllCall("gdi32\SetBrushOrgEx", "Ptr", wParam, "Int", 0, "Int", 0, "Ptr", 0)
+                    DllCall("FillRect", "Ptr", wParam, "Ptr", bounds, "Ptr", this.BackgroundBrush)
+                    return 1
+                }
+            case 0x0138: ; WM_CTLCOLORSTATIC aligns transparent labels with the same background.
+                if this.BackgroundBrush && this.BackgroundTexts.Has(lParam) {
+                    DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", message,
+                        "UPtr", wParam, "Ptr", lParam, "Ptr")
+                    origin := Buffer(8, 0)
+                    DllCall("MapWindowPoints", "Ptr", lParam, "Ptr", hwnd, "Ptr", origin, "UInt", 1)
+                    DllCall("gdi32\SetBrushOrgEx", "Ptr", wParam,
+                        "Int", -NumGet(origin, 0, "Int"), "Int", -NumGet(origin, 4, "Int"), "Ptr", 0)
+                    return this.BackgroundBrush
+                }
             case 0x002B: ; WM_DRAWITEM, for the input frames.
                 controlHwnd := NumGet(lParam, A_PtrSize = 8 ? 24 : 20, "Ptr")
             case 0x004E: ; WM_NOTIFY
@@ -44,6 +107,11 @@ class GuiCustomDraw {
         CallbackFree(this.Callback)
         this.Callback := 0
         this.Controls.Clear()
+        this.BackgroundTexts.Clear()
+        if this.BackgroundBrush {
+            DllCall("gdi32\DeleteObject", "Ptr", this.BackgroundBrush)
+            this.BackgroundBrush := 0
+        }
     }
 }
 
