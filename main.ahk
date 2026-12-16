@@ -172,6 +172,7 @@ class HotkApp {
         this.Window := Gui("-MaximizeBox -MinimizeBox",
             GetAppMetadataValue("Name", "Elodie Magix", "ProductName"))
         this.Window.BackColor := "FFF8FB"
+        GuiTheme.BlendTitleBar(this.Window)
         this.CustomDraw := GuiCustomDraw(this.Window)
         this.Window.SetFont("s18 cC25478", "Segoe Script")
         heading := this.Window.AddText("x" contentLeft " y20 h44",

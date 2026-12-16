@@ -58,6 +58,7 @@ class AppUpdater {
     OpenDialog() {
         this.Dialog := Gui("+Owner" this.App.Window.Hwnd " -MinimizeBox -MaximizeBox", "Elodie Magix updates")
         this.Dialog.BackColor := "FFF8FB"
+        GuiTheme.BlendTitleBar(this.Dialog)
         this.Draw := GuiCustomDraw(this.Dialog)
         this.Dialog.SetFont("s17 cC25478", "Segoe Script")
         this.Dialog.AddText("x24 y18 w512 h40", "A little more Magix")
@@ -236,6 +237,7 @@ class AppUpdater {
         this.ResultDialog := Gui("+Owner" this.App.Window.Hwnd " -MinimizeBox -MaximizeBox",
             "Elodie Magix v " version)
         this.ResultDialog.BackColor := "FFF8FB"
+        GuiTheme.BlendTitleBar(this.ResultDialog)
         this.ResultDialog.SetFont("s17 cC25478", "Segoe Script")
         this.ResultDialog.AddText("x24 y18 w432 h40 Center", heading)
         this.ResultDialog.SetFont("s10 c8863B8", "Segoe UI")

@@ -59,6 +59,20 @@ class GuiTheme {
         {Fill: 0xE7EAF7, Text: 0x475782}]
     static GraphicsToken := 0
 
+    static BlendTitleBar(window) {
+        color := this.ColorRef(Integer("0x" window.BackColor))
+        ; Match the native border and caption to the client background, including
+        ; the area behind the close button. Windows 10 keeps its native colors
+        ; when DWM rejects these Windows 11 attributes.
+        for attribute in [34, 35] ; DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR
+            DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", window.Hwnd, "UInt", attribute,
+                "UInt*", &color, "UInt", 4, "Int")
+        ; Caption text only; Windows controls the native close-button glyph.
+        textColor := this.ColorRef(this.UtilityButtonColors.Accent)
+        DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", window.Hwnd, "UInt", 36, ; DWMWA_TEXT_COLOR
+            "UInt*", &textColor, "UInt", 4, "Int")
+    }
+
     static RoundPanel(control, radius := 8) {
         bounds := Buffer(16)
         if !DllCall("GetClientRect", "Ptr", control.Hwnd, "Ptr", bounds, "Int")
