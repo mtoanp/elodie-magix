@@ -147,6 +147,21 @@ class GuiTheme {
     static WindowBorderColor := 0xE3CFE4
     static GraphicsToken := 0
 
+    ; For dialogs that keep the native title bar instead of GuiTitleBar.
+    static BlendTitleBar(window) {
+        color := this.ColorRef(Integer("0x" window.BackColor))
+        ; Match the native border and caption to the client background, including
+        ; the area behind the close button. Windows 10 keeps its native colors
+        ; when DWM rejects these Windows 11 attributes.
+        for attribute in [34, 35] ; DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR
+            DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", window.Hwnd, "UInt", attribute,
+                "UInt*", &color, "UInt", 4, "Int")
+        ; Caption text only; Windows controls the native close-button glyph.
+        textColor := this.ColorRef(this.UtilityButtonColors.Accent)
+        DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", window.Hwnd, "UInt", 36, ; DWMWA_TEXT_COLOR
+            "UInt*", &textColor, "UInt", 4, "Int")
+    }
+
     ; Windows 11 composites antialiased corners; window regions have hard pixel edges.
     ; Returns true when Windows draws the corners and border.
     static RoundWindow(window, radius := 14, redraw := true) {

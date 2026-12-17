@@ -23,6 +23,20 @@ try {
             throw Error("Invalid release version accepted: " invalid)
     }
     FileAppend("PASS: AHK VerCompare and invalid-version checks (12)`n", "*")
+
+    ; Both dialogs must build and close without the compiled app or network worker.
+    owner := Gui()
+    updater := AppUpdater({Window: owner, CheckUpdatesButton: owner.AddButton(, "Updates")})
+    updater.OpenDialog()
+    if !WinExist("ahk_id " updater.Dialog.Hwnd)
+        throw Error("The update dialog did not open.")
+    updater.Close()
+    updater.ShowUpToDate()
+    if !WinExist("ahk_id " updater.ResultDialog.Hwnd)
+        throw Error("The update result dialog did not open.")
+    updater.CloseUpdateResult()
+    owner.Destroy()
+    FileAppend("PASS: update dialogs open and close (2)`n", "*")
     ExitApp(0)
 } catch as err {
     FileAppend("FAIL: " err.Message "`n", "**")
