@@ -109,7 +109,11 @@ class GuiCustomDraw {
         }
         if IsSet(controlHwnd) && this.Controls.Has(controlHwnd) {
             entry := this.Controls[controlHwnd]
-            return entry.Draw.Call(entry.Control, lParam)
+            ; Message checks could otherwise repaint this control halfway through its own paint.
+            ; A Fast callback shares the interrupted thread, so restore its setting afterwards.
+            previous := Critical(-1)
+            try return entry.Draw.Call(entry.Control, lParam)
+            finally Critical(previous)
         }
         return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", message,
             "UPtr", wParam, "Ptr", lParam, "Ptr")
