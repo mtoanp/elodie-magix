@@ -302,12 +302,7 @@ class StarterSettingsPopup {
     }
 
     DrawFrame(control, drawItem) {
-        dcOffset := A_PtrSize = 8 ? 32 : 24
-        dc := NumGet(drawItem, dcOffset, "Ptr")
-        ; Windows 11 draws the border itself, following its own corner radius.
-        border := this.NativeCorners ? 0xFFF8FB : GuiTheme.WindowBorderColor
-        GuiTheme.PaintRoundedRect(dc, drawItem + dcOffset + A_PtrSize, 0xFFF8FB, border, 0xFFF8FB, 14)
-        return true
+        return GuiTheme.DrawWindowFrame(drawItem, this.NativeCorners)
     }
 
     DrawPosition(position, button, notification) {

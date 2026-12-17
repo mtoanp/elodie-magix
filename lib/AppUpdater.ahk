@@ -1,9 +1,19 @@
 #Requires AutoHotkey v2.0
+#Include %A_LineFile%\..\GuiDialog.ahk
 #Include %A_LineFile%\..\GuiInputField.ahk
+#Include %A_LineFile%\..\GuiProgressBar.ahk
 
 ; UI and process orchestration stay in AHK. Windows PowerShell 5.1 performs
 ; network, Authenticode and transactional file operations off the GUI thread.
 class AppUpdater {
+    static VersionColors := {
+        Current: {Fill: 0xF6EFF7, Border: 0xE6DAEC, Text: "694395"},
+        Newer: {Fill: 0xE8F5EC, Border: 0xC3E0CC, Text: "226044"}}
+    static ResultTones := Map(
+        "success", {Fill: 0xE8F5EC, Border: 0xC3E0CC, Text: "226044", Glyph: 0xE73E},
+        "info", {Fill: 0xF1E8F8, Border: 0xD9CBEA, Text: "694395", Glyph: 0xE946},
+        "error", {Fill: 0xFBE6EA, Border: 0xF0C6CF, Text: "B42318", Glyph: 0xE711})
+
     __New(app, verifyPublisherSignature := true) {
         ; Windows may retain a replaced, loaded image until its instance exits.
         ; Remove only its own temporary image names on the next normal launch.
@@ -30,12 +40,22 @@ class AppUpdater {
         return VerCompare(latest, current) > 0
     }
 
+    ; Show common GitHub Markdown as plain text; View release has the full formatting.
+    static FormatNotes(text) {
+        text := StrReplace(text, "`r`n", "`n")
+        text := RegExReplace(text, "m)^#{1,6}[ \t]+", "")
+        text := RegExReplace(text, "m)^([ \t]*)[-*+][ \t]+", "$1" Chr(0x2022) " ")
+        text := RegExReplace(text, "\*\*(.+?)\*\*", "$1")
+        return RegExReplace(text, "\[([^\]\n]+)\]\(https?://[^)\s]+\)", "$1")
+    }
+
     Check(*) {
         if this.Busy || this.RestartPending
             return
         if !A_IsCompiled {
-            MsgBox("Self-updates are available in the compiled portable EXE. Compile and sign the application first.",
-                "Elodie Magix updates", "Iconi Owner" this.App.Window.Hwnd)
+            this.ShowUpdateResult(this.CurrentVersion, "Updates need the app",
+                "Self-updates are available in the compiled portable EXE. Compile and sign the application first.",
+                "OK", ObjBindMethod(this, "CloseUpdateResult"), "info")
             return
         }
         this.Busy := true
@@ -56,36 +76,82 @@ class AppUpdater {
     }
 
     OpenDialog() {
-        this.Dialog := Gui("+Owner" this.App.Window.Hwnd " -MinimizeBox -MaximizeBox", "Elodie Magix updates")
-        this.Dialog.BackColor := "FFF8FB"
-        GuiTheme.BlendTitleBar(this.Dialog)
-        this.Draw := GuiCustomDraw(this.Dialog)
-        this.Dialog.SetFont("s17 cC25478", "Segoe Script")
-        this.Dialog.AddText("x24 y18 w512 h40", "A little more Magix")
-        this.Dialog.SetFont("s10 c344054", "Segoe UI")
-        this.CurrentVersionLabel := this.Dialog.AddText("x24 y64 w244 h28 +0x200 c8863B8",
-            "Current: " this.CurrentVersion)
-        this.LatestVersionLabel := this.Dialog.AddText("x292 y64 w244 h28 Right +0x200 c8863B8", "Latest: ...")
-        for label in [this.CurrentVersionLabel, this.LatestVersionLabel]
-            label.SetFont("s11", "Segoe Script")
-        this.Notes := GuiInputField(this.Dialog, this.Draw, 24, 106, 512, 244, "FFF8FB", "scroll").Edit
+        this.Dialog := GuiDialog(this.App.Window, 440, "Elodie Magix updates", "A little more Magix",
+            ObjBindMethod(this, "Close"))
+        window := this.Dialog.Window
+        draw := this.Dialog.Draw
+        this.CurrentVersionCard := this.AddVersionCard(18, "Current version", this.CurrentVersion)
+        this.LatestVersionCard := this.AddVersionCard(236, "Latest version", Chr(0x2026))
+        arrow := window.AddText("x204 y62 w32 h54 Center +0x200 cB79CCF BackgroundFFF8FB", Chr(0xE72A))
+        arrow.SetFont("s10", "Segoe MDL2 Assets")
+        notesLabel := window.AddText("x18 y130 w404 h18 c806A8A BackgroundFFF8FB", "What's new")
+        notesLabel.SetFont("s9", "Segoe UI")
+        this.Notes := GuiInputField(window, draw, 18, 152, 404, 196, "FFF8FB", "scroll").Edit
         this.Notes.Opt("+ReadOnly")
-        this.Notes.Value := "Checking GitHub for updates..."
-        this.ProgressText := this.Dialog.AddText("x24 y370 w376 h32 c8863B8", "Checking for updates...")
+        this.SetNotes("Release notes will appear here.")
+        this.ProgressText := window.AddText("x18 y360 w404 h18 c694395 BackgroundFFF8FB")
         this.ProgressText.SetFont("s9", "Segoe UI")
-        this.Progress := this.Dialog.AddProgress("x24 y402 w512 h8 c8863B8 BackgroundF1EFF9 +0x8")
-        SendMessage(0x040A, 1, 35, this.Progress.Hwnd) ; PBM_SETMARQUEE
-        this.UpdateButton := this.Dialog.AddButton("x164 y430 w232 h44 Disabled Default", "UPDATE NOW")
-        this.UpdateButton.SetFont("s11 bold", "Segoe UI")
-        this.ViewButton := this.Dialog.AddButton("x416 y362 w120 h32 Disabled", "View release")
+        this.Progress := GuiProgressBar(window, draw, 18, 384, 404)
+        this.ViewButton := window.AddButton("x18 y408 w132 h38 Disabled", "View release")
+        this.UpdateButton := window.AddButton("x262 y408 w160 h38 Disabled Default", "Update now")
+        for button in [this.ViewButton, this.UpdateButton]
+            button.SetFont("s11", "Segoe UI")
         this.UpdateButton.OnEvent("Click", ObjBindMethod(this, "Update"))
         this.ViewButton.OnEvent("Click", (*) => this.ViewRelease())
-        this.Dialog.OnEvent("Close", ObjBindMethod(this, "Close"))
-        this.Dialog.OnEvent("Escape", ObjBindMethod(this, "Close"))
-        this.Draw.Add(this.UpdateButton, (button, data) => GuiTheme.DrawSaveButton(button, data, true))
-        this.Draw.Add(this.ViewButton, (control, data) => GuiTheme.DrawUtilityButton(control, data))
-        this.App.Window.Opt("+Disabled")
-        this.Dialog.Show("w560 h498")
+        draw.Add(this.UpdateButton, (button, data) => GuiTheme.DrawSaveButton(button, data, true))
+        draw.Add(this.ViewButton, (control, data) => GuiTheme.DrawUtilityButton(control, data))
+        this.SetProgress("Checking for updates...", "busy")
+        this.Dialog.Show(464, this.Dialog.TitleBar.CloseButton)
+    }
+
+    AddVersionCard(x, caption, version) {
+        window := this.Dialog.Window
+        card := {Panel: this.Dialog.AddPanel(x, 62, 186, 54, AppUpdater.VersionColors.Current)}
+        card.Caption := window.AddText("x" (x + 14) " y69 w158 h16", caption)
+        card.Caption.SetFont("s8", "Segoe UI")
+        card.Value := window.AddText("x" (x + 14) " y85 w158 h24", version)
+        card.Value.SetFont("s12", "Segoe UI Semibold")
+        this.Dialog.Lower(card.Panel)
+        this.SetCardColors(card, AppUpdater.VersionColors.Current)
+        return card
+    }
+
+    SetCardColors(card, colors) {
+        card.Panel.Colors := colors
+        for label in [card.Caption, card.Value] {
+            label.Opt("Background" Format("{:06X}", colors.Fill))
+            label.SetFont("c" colors.Text)
+        }
+        DllCall("InvalidateRect", "Ptr", card.Panel.Hwnd, "Ptr", 0, "Int", false)
+    }
+
+    SetNotes(text) {
+        edit := this.Notes
+        ; Measure with the scroll bar present; text that fits beside it also fits without it.
+        DllCall("ShowScrollBar", "Ptr", edit.Hwnd, "Int", 1, "Int", true)
+        edit.Value := text
+        bounds := Buffer(16)
+        SendMessage(0x00B2, 0, bounds.Ptr, edit.Hwnd) ; EM_GETRECT
+        lines := SendMessage(0x00BA, 0, 0, edit.Hwnd) ; EM_GETLINECOUNT
+        lineHeight := Round(20 * DllCall("GetDpiForWindow", "Ptr", edit.Hwnd, "UInt") / 96)
+        overflows := lines * lineHeight > NumGet(bounds, 12, "Int") - NumGet(bounds, 4, "Int")
+        DllCall("ShowScrollBar", "Ptr", edit.Hwnd, "Int", 1, "Int", overflows) ; SB_VERT
+    }
+
+    ; Progress is a percentage, "busy" for an unknown duration, or empty when nothing runs.
+    SetProgress(text, progress := "", tone := "694395") {
+        this.Progress.Visible := progress != ""
+        ; Longer messages may wrap into the space left by the hidden bar.
+        this.ProgressText.Move(, , , progress = "" ? 36 : 18)
+        this.ProgressText.SetFont("c" tone)
+        if this.ProgressText.Text != text
+            this.ProgressText.Text := text
+        if progress = "busy"
+            this.Progress.Start()
+        else if progress = ""
+            this.Progress.Stop()
+        else
+            this.Progress.Set(progress)
     }
 
     LaunchWorker(mode) {
@@ -133,32 +199,33 @@ class AppUpdater {
                 latest := IniRead(path, "Update", "Version")
                 this.ReleaseUrl := IniRead(path, "Update", "Url")
                 this.ViewButton.Enabled := true
-                this.StopMarquee()
                 if !AppUpdater.IsNewer(latest, this.CurrentVersion) {
                     this.Close()
                     this.ShowUpToDate()
                     return
                 }
-                this.LatestVersionLabel.Text := "Latest: " latest
+                this.LatestVersionCard.Value.Text := latest
+                this.SetCardColors(this.LatestVersionCard, AppUpdater.VersionColors.Newer)
                 notes := FileRead(this.Directory "\notes.txt", "UTF-8")
-                this.Notes.Value := notes != "" ? notes : "No release notes were provided."
+                this.SetNotes(notes != "" ? AppUpdater.FormatNotes(notes) : "No release notes were provided.")
                 installable := IniRead(path, "Update", "Installable", "0") = "1"
                 this.UpdateButton.Enabled := installable
-                this.ProgressText.Text := installable ? "Restart the app after updating"
-                    : FileRead(this.Directory "\asset-error.txt", "UTF-8")
+                if installable {
+                    this.SetProgress("Ready to install. Restart the app after updating.")
+                    this.UpdateButton.Focus()
+                } else
+                    this.SetProgress(FileRead(this.Directory "\asset-error.txt", "UTF-8"), , "B42318")
                 SetTimer(this.PollCallback, 0)
                 return
             }
             if this.Phase = "Update" {
                 if state = "downloading" {
-                    this.StopMarquee()
                     percent := Min(100, Max(0, Integer(IniRead(path, "Update", "Percent", "0"))))
-                    this.Progress.Value := percent
-                    this.ProgressText.Text := "Downloading update... " percent "%"
+                    this.SetProgress("Downloading update... " percent "%", percent)
                 } else if state = "verifying" {
-                    this.ProgressText.Text := "Verifying the update executable..."
+                    this.SetProgress("Verifying the update...", "busy")
                 } else if state = "installing" {
-                    this.ProgressText.Text := "Installing update..."
+                    this.SetProgress("Installing update...", "busy")
                 } else if state = "complete" {
                     if this.WorkerRunning()
                         return
@@ -173,7 +240,7 @@ class AppUpdater {
                         return
                     if !AppUpdater.IsNewer(IniRead(path, "Update", "Version", this.LatestVersion), this.CurrentVersion)
                         throw Error("An older or identical version cannot be installed.")
-                    this.ProgressText.Text := "Saving settings and installing the update..."
+                    this.SetProgress("Saving settings and installing the update...", "busy")
                     if !this.App.Apply()
                         throw Error("Settings could not be saved. Correct them before updating. " this.App.StatusDetails
                         )
@@ -200,7 +267,10 @@ class AppUpdater {
             this.LatestVersion := IniRead(this.Directory "\status.ini", "Update", "Version")
             if !AppUpdater.IsNewer(this.LatestVersion, this.CurrentVersion)
                 throw Error("An older or identical version cannot be installed.")
+            ; Disabling the focused button would leave the dialog without keyboard focus.
+            this.Dialog.TitleBar.CloseButton.Focus()
             this.UpdateButton.Enabled := false
+            this.SetProgress("Starting download...", "busy")
             FileDelete(this.Directory "\status.ini")
             this.LaunchWorker("Update")
             SetTimer(this.PollCallback, 150)
@@ -212,7 +282,7 @@ class AppUpdater {
     ViewRelease() {
         try Run(this.ReleaseUrl)
         catch as err
-            this.ProgressText.Text := "Could not open the release: " err.Message
+            this.SetProgress("Could not open the release: " err.Message, , "B42318")
     }
 
     Fail(message) {
@@ -220,6 +290,15 @@ class AppUpdater {
             this.Installing := false
         this.App.SetStatus("Update failed", true, message)
         this.Close()
+        if !this.Installing {
+            try {
+                this.ShowUpdateResult(this.CurrentVersion, "Update failed", message,
+                    "Close", ObjBindMethod(this, "CloseUpdateResult"), "error")
+                return
+            }
+            try this.CloseUpdateResult()
+        }
+        ; While the worker is still installing, block here so Poll cannot report the failure repeatedly.
         MsgBox(message, "Elodie Magix updates", "Icon! Owner" this.App.Window.Hwnd)
     }
 
@@ -230,39 +309,45 @@ class AppUpdater {
 
     ShowUpdateSuccess() {
         this.ShowUpdateResult(this.LatestVersion, "Update successful", "Restart Magix to use the new version.",
-            "RESTART", ObjBindMethod(this, "RestartAfterUpdate"))
+            "Restart", ObjBindMethod(this, "RestartAfterUpdate"))
     }
 
-    ShowUpdateResult(version, heading, hint, buttonText, onClick) {
-        this.ResultDialog := Gui("+Owner" this.App.Window.Hwnd " -MinimizeBox -MaximizeBox",
-            "Elodie Magix v " version)
-        this.ResultDialog.BackColor := "FFF8FB"
-        GuiTheme.BlendTitleBar(this.ResultDialog)
-        this.ResultDialog.SetFont("s17 cC25478", "Segoe Script")
-        this.ResultDialog.AddText("x24 y18 w432 h40 Center", heading)
-        this.ResultDialog.SetFont("s10 c8863B8", "Segoe UI")
-        this.ResultDialog.AddText("x24 y74 w432 h24 Center", hint)
-        this.ResultButton := this.ResultDialog.AddButton("x124 y122 w232 h44 Default", buttonText)
-        this.ResultButton.SetFont("s11 bold", "Segoe UI")
+    ShowUpdateResult(version, heading, hint, buttonText, onClick, tone := "success") {
+        this.CloseUpdateResult()
+        colors := AppUpdater.ResultTones[tone]
+        this.ResultDialog := GuiDialog(this.App.Window, 360, "Elodie Magix v " version, "Elodie Magix",
+            ObjBindMethod(this, "CloseUpdateResult"))
+        window := this.ResultDialog.Window
+        badge := this.ResultDialog.AddPanel(154, 60, 52, 52, colors, 26)
+        icon := window.AddText("x168 y74 w24 h24 Center +0x200 c" colors.Text
+            " Background" Format("{:06X}", colors.Fill), Chr(colors.Glyph))
+        icon.SetFont("s14", "Segoe MDL2 Assets")
+        this.ResultDialog.Lower(badge)
+        window.SetFont("s16 cC25478", "Segoe Script")
+        window.AddText("x18 y122 w324 h36 Center +0x200 BackgroundFFF8FB", heading)
+        ; Without a height, the label grows to fit long error messages.
+        window.SetFont("s10 c806A8A", "Segoe UI")
+        hintLabel := window.AddText("x26 y164 w308 Center BackgroundFFF8FB", hint)
+        hintLabel.GetPos(, &hintTop, , &hintHeight)
+        versionLabel := window.AddText("x26 y" (hintTop + hintHeight + 4) " w308 h18 Center c8863B8 BackgroundFFF8FB",
+            "Version " version)
+        versionLabel.SetFont("s9 italic", "Segoe UI")
+        buttonTop := hintTop + hintHeight + 38
+        this.ResultButton := window.AddButton("x100 y" buttonTop " w160 h38 Default", buttonText)
+        this.ResultButton.SetFont("s11 norm", "Segoe UI")
         this.ResultButton.OnEvent("Click", onClick)
-        this.ResultDialog.OnEvent("Close", ObjBindMethod(this, "CloseUpdateResult"))
-        this.ResultDialog.OnEvent("Escape", ObjBindMethod(this, "CloseUpdateResult"))
-        this.ResultDraw := GuiCustomDraw(this.ResultDialog)
-        this.ResultDraw.Add(this.ResultButton, (button, data) => GuiTheme.DrawSaveButton(button, data, true))
-        this.App.Window.Opt("+Disabled")
-        this.ResultDialog.Show("w480 h190")
-        this.ResultButton.Focus()
+        this.ResultDialog.Draw.Add(this.ResultButton, tone = "success"
+            ? (button, data) => GuiTheme.DrawSaveButton(button, data, true)
+            : (button, data) => GuiTheme.DrawUtilityButton(button, data))
+        this.ResultDialog.Show(buttonTop + 38 + 20, this.ResultButton)
     }
 
     CloseUpdateResult(*) {
         if !this.HasOwnProp("ResultDialog")
             return
-        this.ResultDraw.Destroy()
         this.ResultDialog.Destroy()
-        this.DeleteProp("ResultDraw")
         this.DeleteProp("ResultDialog")
         this.DeleteProp("ResultButton")
-        this.App.Window.Opt("-Disabled")
     }
 
     RestartAfterUpdate(*) {
@@ -271,7 +356,7 @@ class AppUpdater {
         catch as err {
             this.ResultButton.Enabled := true
             MsgBox("Could not schedule the restart. Please try again.`n`n" err.Message,
-                this.ResultDialog.Title, "Icon! Owner" this.ResultDialog.Hwnd)
+                this.ResultDialog.Window.Title, "Icon! Owner" this.ResultDialog.Window.Hwnd)
             return
         }
         ; The restart process also cleans up the old image after exit.
@@ -279,14 +364,9 @@ class AppUpdater {
         ExitApp()
     }
 
-    StopMarquee() {
-        SendMessage(0x040A, 0, 0, this.Progress.Hwnd)
-        this.Progress.Opt("-0x8")
-    }
-
     Close(*) {
         if this.Installing && this.WorkerRunning() {
-            this.Dialog.Hide()
+            this.Dialog.Window.Hide()
             return
         }
         SetTimer(this.PollCallback, 0)
@@ -310,11 +390,12 @@ class AppUpdater {
             DllCall("CloseHandle", "Ptr", this.WorkerHandle)
             this.WorkerHandle := 0
         }
-        if this.HasOwnProp("Draw")
-            this.Draw.Destroy()
-        if this.HasOwnProp("Dialog")
+        if this.HasOwnProp("Progress")
+            this.Progress.Stop()
+        if this.HasOwnProp("Dialog") {
             this.Dialog.Destroy()
-        this.App.Window.Opt("-Disabled")
+            this.DeleteProp("Dialog")
+        }
         this.App.CheckUpdatesButton.Enabled := !this.RestartPending
         this.Busy := false
     }

@@ -151,21 +151,6 @@ class GuiTheme {
     static WindowBorderColor := 0xE3CFE4
     static GraphicsToken := 0
 
-    ; For dialogs that keep the native title bar instead of GuiTitleBar.
-    static BlendTitleBar(window) {
-        color := this.ColorRef(Integer("0x" window.BackColor))
-        ; Match the native border and caption to the client background, including
-        ; the area behind the close button. Windows 10 keeps its native colors
-        ; when DWM rejects these Windows 11 attributes.
-        for attribute in [34, 35] ; DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR
-            DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", window.Hwnd, "UInt", attribute,
-                "UInt*", &color, "UInt", 4, "Int")
-        ; Caption text only; Windows controls the native close-button glyph.
-        textColor := this.ColorRef(this.UtilityButtonColors.Accent)
-        DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", window.Hwnd, "UInt", 36, ; DWMWA_TEXT_COLOR
-            "UInt*", &textColor, "UInt", 4, "Int")
-    }
-
     ; Windows 11 composites antialiased corners; window regions have hard pixel edges.
     ; Returns true when Windows draws the corners and border.
     static RoundWindow(window, radius := 14, redraw := true) {
@@ -178,6 +163,16 @@ class GuiTheme {
         }
         this.RoundPanel(window, radius, redraw) ; Windows 10
         return false
+    }
+
+    ; Owner-draws the background and border of a borderless window.
+    static DrawWindowFrame(drawItem, nativeCorners) {
+        dcOffset := A_PtrSize = 8 ? 32 : 24
+        dc := NumGet(drawItem, dcOffset, "Ptr")
+        ; Windows 11 draws the border itself, following its own corner radius.
+        border := nativeCorners ? 0xFFF8FB : this.WindowBorderColor
+        this.PaintRoundedRect(dc, drawItem + dcOffset + A_PtrSize, 0xFFF8FB, border, 0xFFF8FB, 14)
+        return true
     }
 
     static RoundPanel(control, radius := 8, redraw := true) {
@@ -296,7 +291,7 @@ class GuiTheme {
                 : needsSave ? ((paintState & 1) ? 0x124E35
                     : (paintState & 0x40) ? 0x218354 : 0x176B45)
                 : (paintState & 1) ? 0xCBDDCE : (paintState & 0x40) ? 0xD8EEDC : 0xE4F4E6
-            border := needsSave ? 0x10452D : (paintState & 0x10) ? 0xC25478 : 0xB9D7C0
+            border := !button.Enabled ? 0xD5E0D6 : needsSave ? 0x10452D : (paintState & 0x10) ? 0xC25478 : 0xB9D7C0
             this.PaintRoundedRect(dc, bounds, background, border, 0xFFF8FB)
             fontHandle := SendMessage(0x0031, 0, 0, button.Hwnd) ; WM_GETFONT
             if fontHandle
